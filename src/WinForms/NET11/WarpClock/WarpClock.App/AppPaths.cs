@@ -7,12 +7,15 @@ public sealed class AppPaths
 {
     private const string AppFolderName = "WarpClock";
 
-    public AppPaths()
+    public AppPaths() : this(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        AppFolderName))
     {
-        string root = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            AppFolderName);
+    }
 
+    internal AppPaths(string root)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
         RootDirectory = root;
         SettingsPath = Path.Combine(root, "settings.json");
         ThemeSetPath = Path.Combine(root, "default.themeset.json");

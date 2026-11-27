@@ -194,4 +194,54 @@ public sealed class ThemeSchedulePlannerTests
             EligibleDuringDay = day,
             EligibleDuringNight = night,
         };
+
+    [Theory]
+    [InlineData(11, 23, false)]
+    [InlineData(11, 24, true)]
+    [InlineData(12, 27, true)]
+    [InlineData(12, 28, false)]
+    [InlineData(1, 1, false)]
+    public void SeasonalRotationPrioritizesChristmasOnlyInsideInclusiveWindow(int month, int day, bool seasonal)
+    {
+        ThemeCatalogInfo[] catalog = [.. s_catalog, ChristmasCatalog()];
+        ThemeScheduleDocument document = new()
+        {
+            Entries = [Entry("railway-classic", true, true), Entry("modern-minimal", true, true), Entry("christmas-conveyor", true, true)],
+        };
+        DateTime start = new(2026, month, day, 7, 0, 0);
+        string?[] selected = Enumerable.Range(0, 4)
+            .Select(slot => ThemeSchedulePlanner.SelectTheme(document, catalog, start.AddMinutes(slot * 30))?.ThemeKey).ToArray();
+        Assert.Equal(seasonal
+            ? ["christmas-conveyor", "railway-classic", "christmas-conveyor", "modern-minimal"]
+            : new[] { "railway-classic", "modern-minimal", "christmas-conveyor", "railway-classic" }, selected);
+        Assert.Equal(seasonal ? "christmas-conveyor" : "modern-minimal",
+            ThemeSchedulePlanner.SelectStartupTheme(document, catalog, start.AddMinutes(30))?.ThemeKey);
+    }
+
+    [Fact]
+    public void SeasonalPriorityHonorsDisabledEntriesNightEligibilityAndNonRotatingSets()
+    {
+        ThemeCatalogInfo[] catalog = [.. s_catalog, ChristmasCatalog()];
+        ThemeScheduleEntry christmas = Entry("christmas-conveyor", true, false);
+        ThemeScheduleDocument document = new()
+        {
+            Entries = [Entry("railway-classic", true, true), christmas],
+        };
+        DateTime day = new(2026, 12, 25, 7, 0, 0);
+        Assert.Equal("railway-classic", ThemeSchedulePlanner.SelectStartupTheme(document, catalog, day.AddHours(12))?.ThemeKey);
+        christmas.Enabled = false;
+        Assert.Equal("railway-classic", ThemeSchedulePlanner.SelectStartupTheme(document, catalog, day)?.ThemeKey);
+        christmas.Enabled = true;
+        document.AutoRotate = false;
+        Assert.Equal("railway-classic", ThemeSchedulePlanner.SelectStartupTheme(document, catalog, day)?.ThemeKey);
+        Assert.Equal("railway-classic", ThemeSchedulePlanner.SelectTheme(document, catalog, day)?.ThemeKey);
+    }
+
+    private static ThemeCatalogInfo ChristmasCatalog() => new()
+    {
+        ThemeKey = "christmas-conveyor",
+        FamilyName = "Christmas Conveyor",
+        Source = "stock",
+        SupportedVariants = ClockThemeVariants.DayNightOled,
+    };
 }

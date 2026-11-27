@@ -15,6 +15,9 @@ public sealed class ClockElementParameters
     /// <summary>Whether the element's visual is shown.</summary>
     public bool Visible { get; set; } = true;
 
+    /// <summary>Optional live stacking order; null retains the descriptor's order.</summary>
+    public int? ZOrder { get; set; }
+
     /// <summary>
     ///  Tri-state numeral visibility used by the engine's magnetic-numeral aiming.
     ///  <see cref="ClockNumeralVisibility.Transparent"/> hides the numeral but keeps it

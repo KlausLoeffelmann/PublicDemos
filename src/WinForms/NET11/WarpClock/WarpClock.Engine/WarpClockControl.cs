@@ -660,6 +660,7 @@ public sealed class WarpClockControl : D2DPanel
             {
                 Descriptor = descriptor,
                 Visual = visual,
+                VisualOrder = descriptor.ZOrder,
             };
 
             visual.PaintContent += (_, e) => RedrawElement(runtime, e.Graphics);
@@ -735,6 +736,30 @@ public sealed class WarpClockControl : D2DPanel
         foreach (ElementRuntime runtime in _runtime.Values)
         {
             UpdateElement(runtime, time, timeZone, ambient, geometry, dt);
+        }
+
+        UpdateVisualOrder();
+    }
+
+    private void UpdateVisualOrder()
+    {
+        bool changed = false;
+        foreach (ElementRuntime runtime in _runtime.Values)
+        {
+            int order = runtime.Parameters.ZOrder ?? runtime.Descriptor.ZOrder;
+            if (runtime.VisualOrder != order)
+            {
+                runtime.VisualOrder = order;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            foreach (ElementRuntime runtime in _runtime.Values.OrderBy(item => item.VisualOrder))
+            {
+                runtime.Visual?.BringToFront();
+            }
         }
     }
 

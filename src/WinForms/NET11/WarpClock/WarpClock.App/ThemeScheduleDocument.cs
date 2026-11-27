@@ -5,7 +5,7 @@ namespace WarpClock.App;
 /// </summary>
 public sealed class ThemeScheduleDocument
 {
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
     public static readonly TimeOnly DefaultDayStartsAt = new(7, 0);
     public static readonly TimeOnly DefaultNightStartsAt = new(19, 0);
     public const int DefaultRotationMinutes = 30;

@@ -10,6 +10,7 @@ public partial class FormMain
     private static readonly Func<IClockTheme>[] s_stockThemeFactories =
     [
         BuiltInThemes.RailwayClassic,
+        BuiltInThemes.ChristmasConveyor,
         BuiltInThemes.ModernMinimal,
         BuiltInThemes.AntiqueWorn,
         BuiltInThemes.Nerd,

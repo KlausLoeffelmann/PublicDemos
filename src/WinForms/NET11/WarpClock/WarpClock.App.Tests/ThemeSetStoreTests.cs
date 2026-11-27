@@ -135,6 +135,48 @@ public sealed class ThemeSetStoreTests
         return path;
     }
 
+    [Fact]
+    public void OldDefaultGainsChristmasOnceWhileCustomSetsAndDisabledEntryRemainUnchanged()
+    {
+        string directory = CreateWorkDirectory();
+        try
+        {
+            AppPaths paths = new(directory);
+            ThemeSetStore store = new(paths, NullLogger<ThemeSetStore>.Instance);
+            ThemeCatalogInfo[] catalog =
+            [
+                new() { ThemeKey = "railway-classic", FamilyName = "Railway Classic", Source = "stock", SupportedVariants = ClockThemeVariants.DayNight },
+                new() { ThemeKey = "christmas-conveyor", FamilyName = "Christmas Conveyor", Source = "stock", SupportedVariants = ClockThemeVariants.DayNightOled },
+            ];
+            ThemeScheduleDocument old = new()
+            {
+                SchemaVersion = 3,
+                Entries = [ThemeSetDefaults.CreateDefaultEntry(catalog[0])],
+            };
+            File.WriteAllText(paths.ThemeSetPath, JsonSerializer.Serialize(old, s_jsonOptions));
+            string customPath = Path.Combine(directory, "custom.themeset.json");
+            File.WriteAllText(customPath, JsonSerializer.Serialize(old, s_jsonOptions));
+
+            ThemeScheduleDocument upgraded = store.LoadFromPath(paths.ThemeSetPath, catalog);
+            Assert.Equal(["railway-classic", "christmas-conveyor"], upgraded.Entries.Select(entry => entry.Theme.ThemeKey));
+            Assert.Single(store.LoadFromPath(customPath, catalog).Entries);
+            Assert.Equal(4, JsonSerializer.Deserialize<ThemeScheduleDocument>(File.ReadAllText(paths.ThemeSetPath), s_jsonOptions)!.SchemaVersion);
+
+            upgraded.Entries[1].Enabled = false;
+            store.SaveToPath(paths.ThemeSetPath, upgraded);
+            ThemeScheduleDocument loaded = store.LoadFromPath(paths.ThemeSetPath, catalog);
+            Assert.Equal(2, loaded.Entries.Count);
+            Assert.False(loaded.Entries[1].Enabled);
+            loaded.Entries.RemoveAt(1);
+            store.SaveToPath(paths.ThemeSetPath, loaded);
+            Assert.Single(store.LoadFromPath(paths.ThemeSetPath, catalog).Entries);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
     private static void DeleteDirectory(string path)
     {
         try

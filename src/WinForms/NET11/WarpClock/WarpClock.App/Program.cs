@@ -38,9 +38,11 @@ internal static class Program
             builder
                 .UseColorMode(SystemColorMode.System)
                 .UseHighDpiMode(HighDpiMode.SystemAware)
-                .UseVisualStyles()
+                .UseLegacyVisualStyles()
                 .UseTextRenderingV2()
-                .UseStartupForm<FormMain>();
+                .UseStartupForm<FormMain>()
+                .UseFormRevealMode(FormRevealMode.Deferred)
+                .UseVisualStylesMode(VisualStylesMode.Net11);
 
             builder.Logging.SetMinimumLevel(LogLevel.Debug);
             builder.Logging.Services.AddSingleton<ILoggerProvider, RollingFileLoggerProvider>();

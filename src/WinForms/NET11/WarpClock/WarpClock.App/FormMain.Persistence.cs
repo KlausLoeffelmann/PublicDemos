@@ -108,7 +108,7 @@ public partial class FormMain
             _logger.LogWarning("The requested startup theme '{Theme}' was not found. Falling back.", _startupOptions.StartTheme);
         }
 
-        ThemeSelection? scheduledSelection = TryGetScheduledThemeSelection();
+        ThemeSelection? scheduledSelection = TryGetScheduledThemeSelection(startup: true);
         if (scheduledSelection is not null)
         {
             reason = ThemeSelectionReason.Scheduled;

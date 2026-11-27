@@ -14,5 +14,6 @@ public sealed class FormMainStockThemesTests
         Func<IClockTheme>[] factories = Assert.IsType<Func<IClockTheme>[]>(field.GetValue(null));
 
         Assert.Contains(factories, factory => string.Equals(factory.Method.Name, "Logical", StringComparison.Ordinal));
+        Assert.Equal("ChristmasConveyor", factories[1].Method.Name);
     }
 }

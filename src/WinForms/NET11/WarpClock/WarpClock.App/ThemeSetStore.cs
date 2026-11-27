@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using WarpClock.Abstractions;
+using WarpClock.Themes.Builtin;
 
 namespace WarpClock.App;
 
@@ -67,6 +68,7 @@ public sealed class ThemeSetStore
         ArgumentNullException.ThrowIfNull(catalog);
 
         ThemeScheduleDocument document = LoadFromPath(legacyPath, catalog);
+        AddChristmasStockEntry(document, catalog);
         SaveToPath(path, document);
 
         try
@@ -87,8 +89,32 @@ public sealed class ThemeSetStore
         ArgumentNullException.ThrowIfNull(catalog);
 
         ThemeScheduleDocument document = ReadJsonFile<ThemeScheduleDocument>(path);
+        bool upgradeDefault = document.SchemaVersion < ThemeScheduleDocument.CurrentSchemaVersion
+            && string.Equals(Path.GetFullPath(path), Path.GetFullPath(_paths.ThemeSetPath), StringComparison.OrdinalIgnoreCase);
+        if (upgradeDefault)
+        {
+            AddChristmasStockEntry(document, catalog);
+        }
+
         ApplyCatalogMetadata(document, catalog, path);
+        if (upgradeDefault)
+        {
+            SaveToPath(path, document);
+        }
+
         return document;
+    }
+
+    private static void AddChristmasStockEntry(ThemeScheduleDocument document, IReadOnlyList<ThemeCatalogInfo> catalog)
+    {
+        document.Normalize();
+        ThemeCatalogInfo? christmas = catalog.FirstOrDefault(info =>
+            string.Equals(info.Source, "stock", StringComparison.OrdinalIgnoreCase)
+            && ThemeCatalogInfo.ThemeKeysMatch(info.ThemeKey, ChristmasConveyorTheme.FamilyName));
+        if (christmas is not null && !document.Entries.Any(entry => ThemeCatalogInfo.ThemeKeysMatch(entry.Theme.ThemeKey, christmas.ThemeKey)))
+        {
+            document.Entries.Insert(Math.Min(1, document.Entries.Count), ThemeSetDefaults.CreateDefaultEntry(christmas));
+        }
     }
 
     public void SaveToPath(string path, ThemeScheduleDocument document)

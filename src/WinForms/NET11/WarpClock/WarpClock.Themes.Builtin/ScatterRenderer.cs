@@ -48,6 +48,9 @@ internal sealed class ScatterRenderer(ScatterThemePalette palette) : IClockEleme
                 float r = ctx.ContentSize.Width / 2f;
                 g.FillEllipse(palette.Arbour, ctx.Pivot.X - r, ctx.Pivot.Y - r, r * 2f, r * 2f);
                 break;
+            case ClockElementKind.Custom when ctx.Id == ChristmasFlight.ElementId:
+                ChristmasDrawing.Sleigh(g, ctx);
+                break;
         }
     }
 
@@ -115,13 +118,17 @@ internal sealed class ScatterRenderer(ScatterThemePalette palette) : IClockEleme
     {
         float radius = 495f * ctx.Scale;
         g.FillEllipse(palette.Face, ctx.Pivot.X - radius, ctx.Pivot.Y - radius, radius * 2f, radius * 2f);
+        if (ctx.Parameters.Tag is ChristmasFaceVisit { Opacity: > 0f } visit)
+        {
+            ChristmasDrawing.Face(g, ctx.Pivot, 510f * ctx.Scale, visit.Reindeer, visit.Opacity);
+        }
     }
 
     private void DrawMagnet(ID2DGraphics g, IClockRenderContext ctx)
     {
-        float cx = ctx.ContentSize.Width / 2f;
-        float cy = ctx.ContentSize.Height / 2f;
-        float radius = MathF.Min(cx, cy) * 0.82f;
+        float cx = ctx.Pivot.X;
+        float cy = ctx.Pivot.Y;
+        float radius = 61.5f * ctx.Scale;
 
         g.FillEllipse(palette.MagnetRim, cx - radius, cy - radius, radius * 2f, radius * 2f);
         float inner = radius - (6f * ctx.Scale);
@@ -130,19 +137,35 @@ internal sealed class ScatterRenderer(ScatterThemePalette palette) : IClockEleme
         int index = ((ctx.Id.Index % 12) + 12) % 12;
         string text = (index == 0 ? 12 : index).ToString(CultureInfo.InvariantCulture);
 
-        float fontSize = ctx.ContentSize.Height * 0.5f;
+        float fontSize = 75f * ctx.Scale;
         using var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel);
         using var brush = new SolidBrush(palette.Label);
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(text, font, brush, new RectangleF(0, 0, ctx.ContentSize.Width, ctx.ContentSize.Height), format);
+        g.DrawString(text, font, brush, new RectangleF(0, cy - 75f * ctx.Scale, ctx.ContentSize.Width, 150f * ctx.Scale), format);
+        if (ctx.Parameters.Tag is true)
+        {
+            ChristmasDrawing.Hat(g, new PointF(cx, cy - 49f * ctx.Scale), 116f * ctx.Scale, ctx.Scale);
+        }
     }
 
     private static void DrawNeedle(ID2DGraphics g, IClockRenderContext ctx, Color color, float baseHalfFraction)
     {
+        if (ctx.Parameters.Tag is ChristmasHandStyle style && style != ChristmasHandStyle.Plain)
+        {
+            ChristmasDrawing.HolidayHand(g, ctx, style);
+            return;
+        }
+
         float cx = ctx.ContentSize.Width / 2f;
         float tipY = 6f * ctx.Scale;
         float pivotY = ctx.Pivot.Y;
-        float baseHalf = ctx.ContentSize.Width * baseHalfFraction;
+        float width = ctx.Id.Kind switch
+        {
+            ClockElementKind.HourHand => 46f,
+            ClockElementKind.MinuteHand => 34f,
+            _ => 20f,
+        };
+        float baseHalf = width * ctx.Scale * baseHalfFraction;
 
         using var brush = new SolidBrush(color);
         g.FillPolygon(brush,

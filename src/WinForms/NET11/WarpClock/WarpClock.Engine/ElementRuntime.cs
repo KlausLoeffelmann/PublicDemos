@@ -18,6 +18,8 @@ internal sealed class ElementRuntime
 
     public D2DVisual? Visual { get; set; }
 
+    public int VisualOrder { get; set; }
+
     /// <summary>Whether the visual's cached content has been drawn at <see cref="ContentPixelSize"/>.</summary>
     public bool ContentDrawn { get; set; }
 

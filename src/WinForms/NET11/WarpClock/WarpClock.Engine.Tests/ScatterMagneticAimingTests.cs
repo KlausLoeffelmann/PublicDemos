@@ -105,6 +105,24 @@ public sealed class ScatterMagneticAimingTests
             "The minute hand must follow its numeral's live anchor between five-minute steps.");
     }
 
+    [Fact]
+    public void ScrambledReunion_SecondHandAimsAtWronglyPlacedNumeralAndThenReturnsToRadial()
+    {
+        ScatterAimingRig rig = new(false, new ScatterTheme
+        {
+            BeginNumeralsShuffelingAfterSec = 5,
+            FlyNumeralsToOriginsAfterMin = 1,
+        });
+        rig.AdvanceTo(Start.AddSeconds(139));
+        Assert.Equal(ClockHandTargetMode.MagneticNumerals, rig.EffectiveTargetMode(ClockElementId.SecondHand));
+        AssertAngle(rig.ExpectedMagneticAngle(ClockHandKind.Second), rig.SecondRotation);
+        Assert.True(MathF.Abs(ClockMath.ShortestDelta(rig.SecondRotation, rig.ExpectedRadialAngle(ClockHandKind.Second))) > 5f);
+
+        rig.AdvanceTo(Start.AddSeconds(171));
+        Assert.Equal(ClockHandTargetMode.Radial, rig.EffectiveTargetMode(ClockElementId.SecondHand));
+        AssertAngle(rig.ExpectedRadialAngle(ClockHandKind.Second), rig.SecondRotation);
+    }
+
     private static void AssertAngle(float expected, float actual, float toleranceDegrees = 0.05f)
         => Assert.True(
             MathF.Abs(ClockMath.ShortestDelta(expected, actual)) <= toleranceDegrees,
@@ -136,7 +154,7 @@ public sealed class ScatterMagneticAimingTests
 
         private readonly Dictionary<ClockElementId, ClockElementParameters> _parameters = [];
         private readonly HashSet<ClockElementId> _declared;
-        private readonly ScatterTheme _theme = new();
+        private readonly ScatterTheme _theme;
         private readonly IClockLayout _layout;
         private readonly IThemeAnimator _animator;
         private readonly ThemeTickContext _context;
@@ -144,11 +162,12 @@ public sealed class ScatterMagneticAimingTests
         private readonly ClockGeometry _geometry = ClockGeometry.ForSurface(new SizeF(1000f, 1000f));
         private readonly bool _magneticNumeralsEnabled;
 
-        public ScatterAimingRig(bool magneticNumeralsEnabled)
+        public ScatterAimingRig(bool magneticNumeralsEnabled, ScatterTheme? theme = null)
         {
+            _theme = theme ?? new ScatterTheme { PeriodicNumeralReunions = false };
             _magneticNumeralsEnabled = magneticNumeralsEnabled;
             _layout = _theme.CreateLayout();
-            _animator = _theme.CreateAnimator();
+            _animator = _theme.CreateAnimator(new Random(42));
 
             IReadOnlyList<ClockElementDescriptor> elements = _theme.CreateElements();
             _declared = [.. elements.Select(element => element.Id)];

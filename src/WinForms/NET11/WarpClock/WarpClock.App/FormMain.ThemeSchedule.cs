@@ -117,17 +117,16 @@ public partial class FormMain
             schedule.NightStartsAt ?? ThemeScheduleDocument.DefaultNightStartsAt);
     }
 
-    private ThemeSelection? TryGetScheduledThemeSelection()
+    private ThemeSelection? TryGetScheduledThemeSelection(bool startup = false)
     {
         if (_themeSchedule is null || _themes.Count == 0)
         {
             return null;
         }
 
-        ThemeReference? reference = ThemeSchedulePlanner.SelectTheme(
-            _themeSchedule,
-            GetThemeCatalogSnapshot(),
-            DateTime.Now);
+        ThemeReference? reference = startup
+            ? ThemeSchedulePlanner.SelectStartupTheme(_themeSchedule, GetThemeCatalogSnapshot(), DateTime.Now)
+            : ThemeSchedulePlanner.SelectTheme(_themeSchedule, GetThemeCatalogSnapshot(), DateTime.Now);
 
         return TryResolveThemeReference(reference, out ThemeSelection? selection)
             ? selection

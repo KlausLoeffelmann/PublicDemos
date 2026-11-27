@@ -31,8 +31,8 @@ internal sealed record ScatterThemeColorOverrides(
 ///  A demo for the engine's <b>Magnetic numerals</b> mode (which this theme turns on by
 ///  default). The twelve hour numerals begin in their normal clock positions and then
 ///  wander: at most four at a time slide smoothly to a new spot somewhere on the dial and
-///  rest there before drifting again. The second hand remains radial. The hour hand follows
-///  the live hour numeral, while the minute hand advances magnetically every five minutes.
+///  rest there before drifting again. Alternating reunions gather them into normal or
+///  scrambled rings; the second hand becomes magnetic only during a scrambled reunion.
 /// </summary>
 public sealed class ScatterTheme : IClockTheme
 {
@@ -46,10 +46,23 @@ public sealed class ScatterTheme : IClockTheme
     private static readonly SizeF WeekdaySize = new(156f, 72f);
 
     private readonly ClockThemeVariantKind _variant;
+    private readonly ScatterChristmasAnimation _christmasAnimation;
     private ScatterThemeColorOverrides _overrides;
     private ScatterThemePalette _palette;
     private int _flyNumeralsToOriginsAfterMin;
     private int _beginNumeralsShuffelingAfterSec = 15;
+
+    [Browsable(true)]
+    [Category("Custom Properties")]
+    [DisplayName("Periodic Numeral Reunions")]
+    [Description("Every two to four minutes, gather for ten seconds; every second reunion scrambles the ring for thirty seconds.")]
+    public bool PeriodicNumeralReunions { get; set; } = true;
+
+    [Browsable(true)]
+    [Category("Custom Properties")]
+    [DisplayName("Christmas Surprises")]
+    [Description("Enable candles, candy canes, Santa hats, visiting faces and sleigh flybys from November 24 through December 27.")]
+    public bool ChristmasSurprises { get; set; } = true;
 
     public ScatterTheme()
         : this(ClockThemeVariantKind.Day)
@@ -65,7 +78,8 @@ public sealed class ScatterTheme : IClockTheme
         ClockThemeVariantKind variant,
         ScatterThemeColorOverrides? overrides,
         int flyNumeralsToOriginsAfterMin = 0,
-        int beginNumeralsShuffelingAfterSec = 15)
+        int beginNumeralsShuffelingAfterSec = 15,
+        ScatterChristmasAnimation? christmasAnimation = null)
     {
         if (!ClockThemeVariants.Supports(ClockThemeVariants.DayNightOled, variant))
         {
@@ -73,6 +87,7 @@ public sealed class ScatterTheme : IClockTheme
         }
 
         _variant = variant;
+        _christmasAnimation = christmasAnimation ?? new ScatterChristmasAnimation(new Random());
         _overrides = overrides ?? new();
         _palette = CreatePalette(variant, _overrides);
         FlyNumeralsToOriginsAfterMin = flyNumeralsToOriginsAfterMin;
@@ -187,7 +202,7 @@ public sealed class ScatterTheme : IClockTheme
     [Browsable(true)]
     [Category("Custom Properties")]
     [DisplayName("Fly Numerals To Origins After (min)")]
-    [Description("Minutes spent shuffling before all moving elements return to their origins. Zero disables the return.")]
+    [Description("Fixed minutes between reunions. Zero uses a random two-to-four-minute interval when Periodic Numeral Reunions is enabled.")]
     public int FlyNumeralsToOriginsAfterMin
     {
         get => _flyNumeralsToOriginsAfterMin;
@@ -218,7 +233,12 @@ public sealed class ScatterTheme : IClockTheme
                 variant,
                 _overrides,
                 FlyNumeralsToOriginsAfterMin,
-                BeginNumeralsShuffelingAfterSec);
+                BeginNumeralsShuffelingAfterSec,
+                _christmasAnimation)
+            {
+                PeriodicNumeralReunions = PeriodicNumeralReunions,
+                ChristmasSurprises = ChristmasSurprises,
+            };
     }
 
     /// <inheritdoc/>
@@ -237,16 +257,17 @@ public sealed class ScatterTheme : IClockTheme
             elements.Add(new ClockElementDescriptor
             {
                 Id = ClockElementId.HourMarker(i),
-                ContentSize = new SizeF(150, 150),
-                Pivot = new PointF(75, 75),
+                ContentSize = new SizeF(150, 190),
+                Pivot = new PointF(75, 115),
                 ZOrder = 20,
             });
         }
 
-        elements.Add(new ClockElementDescriptor { Id = ClockElementId.HourHand, ContentSize = new SizeF(46, 320), Pivot = new PointF(23, 264), Hand = ClockHandKind.Hour, ZOrder = 30 });
-        elements.Add(new ClockElementDescriptor { Id = ClockElementId.MinuteHand, ContentSize = new SizeF(34, 440), Pivot = new PointF(17, 372), Hand = ClockHandKind.Minute, ZOrder = 31 });
-        elements.Add(new ClockElementDescriptor { Id = ClockElementId.SecondHand, ContentSize = new SizeF(20, 500), Pivot = new PointF(10, 430), Hand = ClockHandKind.Second, ZOrder = 32 });
+        elements.Add(new ClockElementDescriptor { Id = ClockElementId.HourHand, ContentSize = new SizeF(64, 320), Pivot = new PointF(32, 264), Hand = ClockHandKind.Hour, ZOrder = 30 });
+        elements.Add(new ClockElementDescriptor { Id = ClockElementId.MinuteHand, ContentSize = new SizeF(56, 440), Pivot = new PointF(28, 372), Hand = ClockHandKind.Minute, ZOrder = 31 });
+        elements.Add(new ClockElementDescriptor { Id = ClockElementId.SecondHand, ContentSize = new SizeF(44, 500), Pivot = new PointF(22, 430), Hand = ClockHandKind.Second, ZOrder = 32 });
         elements.Add(new ClockElementDescriptor { Id = ClockElementId.Arbour, ContentSize = new SizeF(64, 64), Pivot = new PointF(32, 32), ZOrder = 40 });
+        elements.Add(ChristmasFlight.CreateDescriptor());
 
         return elements;
     }
@@ -259,7 +280,19 @@ public sealed class ScatterTheme : IClockTheme
 
     /// <inheritdoc/>
     public IThemeAnimator CreateAnimator()
-        => new ScatterAnimator(FlyNumeralsToOriginsAfterMin, BeginNumeralsShuffelingAfterSec);
+        => CreateAnimator(new Random(), _christmasAnimation);
+
+    internal IThemeAnimator CreateAnimator(Random random)
+        => CreateAnimator(random, new ScatterChristmasAnimation(random));
+
+    private IThemeAnimator CreateAnimator(Random random, ScatterChristmasAnimation christmas)
+        => new ScatterAnimator(
+            FlyNumeralsToOriginsAfterMin,
+            BeginNumeralsShuffelingAfterSec,
+            PeriodicNumeralReunions,
+            ChristmasSurprises,
+            random,
+            christmas);
 
     internal ScatterThemePalette Palette => _palette;
 
@@ -405,6 +438,7 @@ public sealed class ScatterTheme : IClockTheme
             WaitingAtOrigins,
             Shuffling,
             ReturningToOrigins,
+            Reunion,
         }
 
         private sealed class MoverState
@@ -429,19 +463,36 @@ public sealed class ScatterTheme : IClockTheme
             new() { Id = ClockElementId.Weekday, WanderBounds = new SizeF(110f, 64f) },
         ];
 
-        private readonly Random _rng = new(0xC0FFEE);
+        private readonly Random _rng;
+        private readonly bool _periodicReunions;
+        private readonly bool _christmasSurprises;
+        private readonly ScatterChristmasAnimation _christmas;
+        private readonly MoverState[] _wanderers;
         private readonly float _flyToOriginsAfterSeconds;
         private readonly float _beginShuffelingAfterSeconds;
         private bool _initialized;
         private MovementPhase _phase = MovementPhase.WaitingAtOrigins;
         private float _phaseElapsed;
+        private float _nextReunion;
+        private int _reunionCount;
+        private bool _scrambledReunion;
 
         public ScatterAnimator(
             int flyNumeralsToOriginsAfterMin,
-            int beginNumeralsShuffelingAfterSec)
+            int beginNumeralsShuffelingAfterSec,
+            bool periodicReunions,
+            bool christmasSurprises,
+            Random random,
+            ScatterChristmasAnimation christmas)
         {
+            _rng = random;
+            _christmas = christmas;
+            _christmas.OnActivation();
             _flyToOriginsAfterSeconds = Math.Max(0, flyNumeralsToOriginsAfterMin) * 60f;
             _beginShuffelingAfterSeconds = Math.Max(5, beginNumeralsShuffelingAfterSec);
+            _periodicReunions = periodicReunions;
+            _christmasSurprises = christmasSurprises;
+            _wanderers = new MoverState[15];
         }
 
         public void Initialize(IClockTickContext context)
@@ -491,6 +542,8 @@ public sealed class ScatterTheme : IClockTheme
 
             _phase = MovementPhase.Shuffling;
             _phaseElapsed = 0f;
+            _scrambledReunion = false;
+            SetNextReunion();
             ConfigureHandTargets(context);
         }
 
@@ -519,8 +572,7 @@ public sealed class ScatterTheme : IClockTheme
                 case MovementPhase.Shuffling:
                     _phaseElapsed += dt;
                     RunShuffling(dt, context);
-                    if (_flyToOriginsAfterSeconds > 0f
-                        && _phaseElapsed >= _flyToOriginsAfterSeconds)
+                    if (_nextReunion > 0f && _phaseElapsed >= _nextReunion)
                     {
                         BeginReturnToOrigins();
                     }
@@ -530,16 +582,26 @@ public sealed class ScatterTheme : IClockTheme
                 case MovementPhase.ReturningToOrigins:
                     UpdateStates(_numerals, dt, context);
                     UpdateStates(_auxiliaries, dt, context);
-                    if (AreAllAtOrigins())
+                    if (_wanderers.All(state => !state.Moving))
                     {
-                        _phase = MovementPhase.WaitingAtOrigins;
+                        _phase = MovementPhase.Reunion;
                         _phaseElapsed = 0f;
+                    }
+
+                    break;
+
+                case MovementPhase.Reunion:
+                    _phaseElapsed += dt;
+                    if (_phaseElapsed >= (_scrambledReunion ? 30f : 10f))
+                    {
+                        BeginShuffling();
                     }
 
                     break;
             }
 
             ConfigureHandTargets(context);
+            _christmas.Tick(context, _christmasSurprises, dt);
         }
 
         private static PointF Add(PointF left, PointF right) => new(left.X + right.X, left.Y + right.Y);
@@ -585,7 +647,20 @@ public sealed class ScatterTheme : IClockTheme
             // the hand would look like an ordinary radial minute hand.
             context.GetParameters(ClockElementId.HourHand).HandTargetMode = ClockHandTargetMode.MagneticNumerals;
             context.GetParameters(ClockElementId.MinuteHand).HandTargetMode = ClockHandTargetMode.MagneticNumerals;
-            context.GetParameters(ClockElementId.SecondHand).HandTargetMode = ClockHandTargetMode.Radial;
+            bool magneticSecond = _scrambledReunion
+                && _phase is MovementPhase.ReturningToOrigins or MovementPhase.Reunion;
+            ClockElementParameters second = context.GetParameters(ClockElementId.SecondHand);
+            second.HandTargetMode = magneticSecond ? ClockHandTargetMode.MagneticNumerals : ClockHandTargetMode.Radial;
+            second.HandMotion = magneticSecond ? ClockHandMotion.Tick : null;
+
+            int hour = context.Time.Now.Hour % 12;
+            int minute = context.Time.Now.Minute / 5;
+            int secondNumeral = context.Time.Now.Second / 5;
+            for (int i = 0; i < 12; i++)
+            {
+                context.GetParameters(ClockElementId.HourMarker(i)).ZOrder =
+                    i == hour || i == minute || (magneticSecond && i == secondNumeral) ? 60 : 20;
+            }
         }
 
         private void EnsureInitialized()
@@ -610,6 +685,8 @@ public sealed class ScatterTheme : IClockTheme
                 state.Dwell = 0.8f + ((float)_rng.NextDouble() * 4f);
             }
 
+            Array.Copy(_numerals, _wanderers, _numerals.Length);
+            Array.Copy(_auxiliaries, 0, _wanderers, _numerals.Length, _auxiliaries.Length);
             _initialized = true;
         }
 
@@ -617,6 +694,8 @@ public sealed class ScatterTheme : IClockTheme
         {
             _phase = MovementPhase.Shuffling;
             _phaseElapsed = 0f;
+            _scrambledReunion = false;
+            SetNextReunion();
 
             foreach (MoverState state in _numerals)
             {
@@ -631,19 +710,30 @@ public sealed class ScatterTheme : IClockTheme
 
         private void RunShuffling(float dt, IClockTickContext context)
         {
-            int movingCount = 0;
-            movingCount += UpdateStates(_numerals, dt, context);
-            movingCount += UpdateStates(_auxiliaries, dt, context);
+            int movingCount = UpdateStates(_wanderers, dt, context);
+            foreach (MoverState state in _wanderers)
+            {
+                if (!state.Moving)
+                {
+                    state.Dwell -= dt;
+                }
+            }
 
-            ScheduleWanders(_numerals, dt, ref movingCount, PickNumeralTarget, 1.6f, 2.2f);
+            _rng.Shuffle(_wanderers);
             ScheduleWanders(
-                _auxiliaries,
-                dt,
+                _wanderers,
                 ref movingCount,
-                state => PickAuxiliaryTarget(state, context.SurfaceSize),
-                1.4f,
-                1.8f);
+                state => state.Id.Kind == ClockElementKind.HourMarker
+                    ? PickNumeralTarget(state)
+                    : PickAuxiliaryTarget(state, context.SurfaceSize),
+                1.6f,
+                2.2f);
         }
+
+        private void SetNextReunion()
+            => _nextReunion = _flyToOriginsAfterSeconds > 0f
+                ? _flyToOriginsAfterSeconds
+                : _periodicReunions ? 120f + (float)_rng.NextDouble() * 120f : 0f;
 
         private void BeginReturnToOrigins()
         {
@@ -651,6 +741,21 @@ public sealed class ScatterTheme : IClockTheme
             _phaseElapsed = 0f;
             RetargetOrigins(_numerals);
             RetargetOrigins(_auxiliaries);
+            _scrambledReunion = ++_reunionCount % 2 == 0 && _periodicReunions;
+            if (_scrambledReunion)
+            {
+                int[] places = Enumerable.Range(0, 12).ToArray();
+                // A shuffled cyclic assignment is a derangement: no numeral keeps its place.
+                _rng.Shuffle(places);
+                for (int i = 0; i < places.Length; i++)
+                {
+                    MoverState state = _numerals[places[i]];
+                    PointF target = GetHomePosition(places[(i + 1) % places.Length]);
+                    PointF home = GetHomePosition(state.Id.Index);
+                    state.MoveTarget = new PointF(target.X - home.X, target.Y - home.Y);
+                    state.Moving = Distance(state.Offset, state.MoveTarget) >= 0.01f;
+                }
+            }
         }
 
         private static void RetargetOrigins(IEnumerable<MoverState> states)
@@ -670,13 +775,6 @@ public sealed class ScatterTheme : IClockTheme
                 }
             }
         }
-
-        private bool AreAllAtOrigins()
-            => AreNumeralsAtOrigins()
-                && _auxiliaries.All(state => !state.Moving && Distance(state.Offset, PointF.Empty) < 0.01f);
-
-        private bool AreNumeralsAtOrigins()
-            => _numerals.All(state => !state.Moving && Distance(state.Offset, PointF.Empty) < 0.01f);
 
         private PointF PickAuxiliaryTarget(MoverState state, SizeF surface)
         {
@@ -735,7 +833,6 @@ public sealed class ScatterTheme : IClockTheme
 
         private void ScheduleWanders(
             IReadOnlyList<MoverState> states,
-            float dt,
             ref int movingCount,
             Func<MoverState, PointF> targetPicker,
             float minimumDuration,
@@ -749,7 +846,6 @@ public sealed class ScatterTheme : IClockTheme
                     continue;
                 }
 
-                state.Dwell -= dt;
                 if (state.Dwell > 0f)
                 {
                     continue;

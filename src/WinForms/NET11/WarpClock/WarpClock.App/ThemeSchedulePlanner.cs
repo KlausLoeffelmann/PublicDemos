@@ -1,4 +1,5 @@
 using WarpClock.Abstractions;
+using WarpClock.Themes.Builtin;
 
 namespace WarpClock.App;
 
@@ -42,6 +43,8 @@ internal static class ThemeSchedulePlanner
             return ThemeReferenceUtility.Clone(eligible[0].Theme);
         }
 
+        eligible = ApplySeasonalPriority(eligible, nowLocal);
+
         int rotationMinutes = Math.Max(1, document.RotationMinutes ?? ThemeScheduleDocument.DefaultRotationMinutes);
         DateTime periodStart = GetMostRecentOccurrence(
             nowLocal,
@@ -60,6 +63,53 @@ internal static class ThemeSchedulePlanner
             ThemeKey = info.ThemeKey,
             Variant = selectedEntry.Theme.Variant,
         };
+    }
+
+    public static ThemeReference? SelectStartupTheme(
+        ThemeScheduleDocument document,
+        IReadOnlyList<ThemeCatalogInfo> availableCatalog,
+        DateTime nowLocal)
+    {
+        document.Normalize();
+        if (document.AutoRotate && ChristmasSeason.IsActive(nowLocal))
+        {
+            ThemeSchedulePeriod period = GetCurrentPeriod(
+                nowLocal, document.DayStartsAt!.Value, document.NightStartsAt!.Value);
+            ThemeScheduleEntry? christmas = GetEligibleEntries(document, availableCatalog, period)
+                .FirstOrDefault(IsChristmas);
+            if (christmas is not null)
+            {
+                return ThemeReferenceUtility.Clone(christmas.Theme);
+            }
+        }
+
+        return SelectTheme(document, availableCatalog, nowLocal);
+    }
+
+    private static bool IsChristmas(ThemeScheduleEntry entry)
+        => ThemeCatalogInfo.ThemeKeysMatch(entry.Theme.ThemeKey, ChristmasConveyorTheme.FamilyName);
+
+    private static List<ThemeScheduleEntry> ApplySeasonalPriority(List<ThemeScheduleEntry> eligible, DateTime nowLocal)
+    {
+        if (!ChristmasSeason.IsActive(nowLocal) || eligible.FirstOrDefault(IsChristmas) is not { } christmas)
+        {
+            return eligible;
+        }
+
+        List<ThemeScheduleEntry> others = eligible.Where(entry => !IsChristmas(entry)).ToList();
+        if (others.Count == 0)
+        {
+            return [christmas];
+        }
+
+        List<ThemeScheduleEntry> weighted = [];
+        foreach (ThemeScheduleEntry entry in others)
+        {
+            weighted.Add(christmas);
+            weighted.Add(entry);
+        }
+
+        return weighted;
     }
 
     public static DateTime? GetNextChangeTime(

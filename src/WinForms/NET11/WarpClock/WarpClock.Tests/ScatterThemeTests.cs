@@ -19,7 +19,7 @@ public sealed class ScatterThemeTests
         Assert.Contains(elements, element => element.Id == ClockElementId.TimeZone && element.RedrawPerFrame);
         Assert.Contains(elements, element => element.Id == ClockElementId.Day && element.RedrawPerFrame);
         Assert.Contains(elements, element => element.Id == ClockElementId.Weekday && element.RedrawPerFrame);
-        Assert.Equal(20, elements.Count);
+        Assert.Equal(21, elements.Count);
     }
 
     [Fact]
@@ -79,6 +79,7 @@ public sealed class ScatterThemeTests
         Assert.Equal(
         [
             "Begin Numerals Shuffeling After (sec)",
+            "Christmas Surprises",
             "Clock-Face Background",
             "Fly Numerals To Origins After (min)",
             "Hands",
@@ -87,6 +88,7 @@ public sealed class ScatterThemeTests
             "Numeral Background",
             "Numeral Border",
             "Numeral Foreground",
+            "Periodic Numeral Reunions",
             "Second Hand",
         ],
         properties.Select(property => property.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? property.Name)
@@ -99,6 +101,8 @@ public sealed class ScatterThemeTests
         theme.MinuteHand = Color.CadetBlue;
         theme.BeginNumeralsShuffelingAfterSec = 2;
         theme.NumeralForeground = Color.HotPink;
+        theme.PeriodicNumeralReunions = false;
+        theme.ChristmasSurprises = false;
 
         ScatterTheme night = Assert.IsType<ScatterTheme>(theme.ResolveVariant(ClockThemeVariantKind.Night));
         ScatterThemePalette expectedNightDefaults = ScatterTheme.CreatePalette(ClockThemeVariantKind.Night);
@@ -111,6 +115,8 @@ public sealed class ScatterThemeTests
         Assert.Equal(5, night.BeginNumeralsShuffelingAfterSec);
         Assert.Equal(Color.HotPink.ToArgb(), night.NumeralForeground.ToArgb());
         Assert.Equal(expectedNightDefaults.MagnetRim.ToArgb(), night.NumeralBorder.ToArgb());
+        Assert.False(night.PeriodicNumeralReunions);
+        Assert.False(night.ChristmasSurprises);
     }
 
     [Fact]
@@ -177,7 +183,7 @@ public sealed class ScatterThemeTests
             PointF.Empty) < 0.01f);
         Assert.Equal(ClockHandTargetMode.MagneticNumerals, context.GetParameters(ClockElementId.MinuteHand).HandTargetMode);
 
-        Advance(animator, context, seconds: 5.6f, stepSeconds: 0.2f);
+        Advance(animator, context, seconds: 10.6f, stepSeconds: 0.2f);
         Assert.Contains(CaptureOffsets(context), offset => Distance(offset, PointF.Empty) > 0.01f);
         Assert.Equal(ClockHandTargetMode.MagneticNumerals, context.GetParameters(ClockElementId.MinuteHand).HandTargetMode);
     }
@@ -211,6 +217,7 @@ public sealed class ScatterThemeTests
         {
             BeginNumeralsShuffelingAfterSec = 5,
             FlyNumeralsToOriginsAfterMin = 0,
+            PeriodicNumeralReunions = false,
         };
         IThemeAnimator animator = theme.CreateAnimator();
         TestTickContext context = new(theme.CreateElements());
@@ -221,6 +228,86 @@ public sealed class ScatterThemeTests
         Assert.Contains(CaptureOffsets(context), offset => Distance(offset, PointF.Empty) > 0.01f);
         Assert.Equal(ClockHandTargetMode.MagneticNumerals, context.GetParameters(ClockElementId.MinuteHand).HandTargetMode);
         Assert.Equal(ClockHandTargetMode.Radial, context.GetParameters(ClockElementId.SecondHand).HandTargetMode);
+    }
+
+    [Fact]
+    public void ScatterAnimator_AlternatesTenSecondHomeAndThirtySecondScrambledReunions()
+    {
+        ScatterTheme theme = new() { BeginNumeralsShuffelingAfterSec = 5, FlyNumeralsToOriginsAfterMin = 1 };
+        IThemeAnimator animator = theme.CreateAnimator(new Random(42));
+        TestTickContext context = new(theme.CreateElements());
+        animator.Initialize(context);
+
+        Advance(animator, context, 67f, 0.1f);
+        Assert.All(CaptureOffsets(context), offset => Assert.Equal(PointF.Empty, offset));
+        Advance(animator, context, 9f, 0.1f);
+        Assert.All(CaptureOffsets(context), offset => Assert.Equal(PointF.Empty, offset));
+        Advance(animator, context, 3f, 0.1f);
+        Assert.Contains(CaptureOffsets(context), offset => Distance(offset, PointF.Empty) > 0.1f);
+
+        Advance(animator, context, 60f, 0.1f);
+        PointF[] scrambled = CaptureOffsets(context);
+        PointF[] positions = scrambled.Select((offset, i) => Add(ScatterTheme.GetHomePosition(i), offset)).ToArray();
+        Assert.All(scrambled, offset => Assert.True(Distance(offset, PointF.Empty) > 1f));
+        Assert.All(positions, position => Assert.Equal(390f, Distance(position, PointF.Empty), 2));
+        Assert.Equal(12, positions.Select(position => (MathF.Round(position.X), MathF.Round(position.Y))).Distinct().Count());
+        Assert.Equal(ClockHandTargetMode.MagneticNumerals, context.GetParameters(ClockElementId.SecondHand).HandTargetMode);
+
+        Advance(animator, context, 29f, 0.1f);
+        Assert.Equal(scrambled, CaptureOffsets(context));
+        Assert.Equal(ClockHandTargetMode.MagneticNumerals, context.GetParameters(ClockElementId.SecondHand).HandTargetMode);
+        Advance(animator, context, 2f, 0.1f);
+        Assert.Equal(ClockHandTargetMode.Radial, context.GetParameters(ClockElementId.SecondHand).HandTargetMode);
+    }
+
+    [Fact]
+    public void ScatterAnimator_DefaultReunionFallsWithinTwoToFourMinutes()
+    {
+        ScatterTheme theme = new() { BeginNumeralsShuffelingAfterSec = 5 };
+        IThemeAnimator animator = theme.CreateAnimator(new Random(15));
+        TestTickContext context = new(theme.CreateElements());
+        animator.Initialize(context);
+        Advance(animator, context, 5f, 0.1f);
+
+        float homeAt = 0f;
+        for (float elapsed = 0.1f; elapsed < 245f; elapsed += 0.1f)
+        {
+            Advance(animator, context, 0.1f, 0.1f);
+            if (elapsed > 10f && CaptureOffsets(context).All(offset => offset == PointF.Empty))
+            {
+                homeAt = elapsed;
+                break;
+            }
+        }
+
+        Assert.InRange(homeAt, 121f, 243f);
+    }
+
+    [Fact]
+    public void ScatterAnimator_ShufflesStartingOrderAndPromotesCurrentMagneticTargets()
+    {
+        HashSet<string> orders = [];
+        for (int seed = 0; seed < 6; seed++)
+        {
+            ScatterTheme theme = new() { BeginNumeralsShuffelingAfterSec = 5 };
+            IThemeAnimator animator = theme.CreateAnimator(new Random(seed));
+            TestTickContext context = new(theme.CreateElements());
+            animator.Initialize(context);
+            Advance(animator, context, 5.2f, 0.1f);
+            orders.Add(string.Join(",", CaptureOffsets(context).Select((offset, i) => (offset, i))
+                .Where(item => Distance(item.offset, PointF.Empty) > 0.001f).Select(item => item.i)));
+
+            Assert.Equal(60, context.GetParameters(ClockElementId.HourMarker(9)).ZOrder);
+            Assert.Equal(60, context.GetParameters(ClockElementId.HourMarker(3)).ZOrder);
+            Assert.Equal(20, context.GetParameters(ClockElementId.HourMarker(1)).ZOrder);
+            context.Time = CreateTime(2026, 8, 19, 10, 25, 0);
+            animator.OnTick(context);
+            Assert.Equal(20, context.GetParameters(ClockElementId.HourMarker(9)).ZOrder);
+            Assert.Equal(60, context.GetParameters(ClockElementId.HourMarker(10)).ZOrder);
+            Assert.Equal(60, context.GetParameters(ClockElementId.HourMarker(5)).ZOrder);
+        }
+
+        Assert.True(orders.Count > 1, "Separate activations must not start the same index-ordered movers.");
     }
 
     [Fact]

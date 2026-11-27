@@ -8,7 +8,7 @@ optional **drop-in plug-in themes**, and the whole thing doubles as a demo for t
 new .NET 11 `KioskModeManager` component.
 
 > Successor in spirit to the GDI+ `WinFormsClock`: the analog clock is reimagined on
-> Direct2D Visuals. The digital clock is intentionally dropped.
+> Direct2D Visuals, with a handless illuminated-tree readout in the Christmas theme.
 
 ## Why visuals?
 
@@ -38,7 +38,7 @@ hour hand's tip follows them; you still cannot make it lie about the time.
 |---------|------|
 | `WarpClock.Abstractions` | The plug-in contract (`IClockTheme`, descriptors, layout, renderer, animator, parameters). |
 | `WarpClock.Engine` | `WarpClockControl` (a `D2DPanel`): authoritative time, anchor resolution, hand-pointing solver + grace, OLED scene motion, and a dedicated DirectX render-thread loop. |
-| `WarpClock.Themes.Builtin` | Six stock families — **Railway Classic**, **Modern Minimal**, **Antique Worn**, **NERD**, **Scatter (Magnetic)**, and OLED-oriented **Logical** — with explicit Day/Night palettes and OLED variants where specialized rendering is available. |
+| `WarpClock.Themes.Builtin` | Seven stock families — **Railway Classic**, **Christmas Conveyor**, **Modern Minimal**, **Antique Worn**, **NERD**, **Scatter (Magnetic)**, and OLED-oriented **Logical** — with explicit Day/Night palettes and OLED variants where specialized rendering is available. |
 | `WarpClock.Tests` / `WarpClock.Engine.Tests` / `WarpClock.App.Tests` | Focused xUnit coverage for theme contracts and catalogs, OLED transforms, scheduling, persistence, plug-in loading, CLI parsing, and diagnostics. |
 | `WarpClock.App` | Hosted kiosk application with centralized logging/exception routing, Themesets, Tools/Options, timezone rotation, a global ticker, complete UI persistence, diagnostics, and a reloadable plug-in catalog. |
 | `WarpClock.Themes.SunFlower` | Sample plug-in: a sunflower dial whose numerals are bees that spin a full turn when a branch-hand sweeps over them. |
@@ -74,6 +74,33 @@ Theme-specific settings can be exposed in the Properties panel. A supported prop
 must be public and convertible, have a getter/setter, and carry
 `[Browsable(true)]`, `[Description]`, and `[Category("Custom Properties")]`. Values
 are persisted by logical theme family and reapplied across Day/Night/OLED variants.
+
+### Christmas and Scatter
+
+**Christmas Conveyor** has no hands: thirteen widely spaced trees share one variable-speed
+conveyor, passing through nine dial stations and four larger **HH:mm** treetop stations.
+Trees turn upright and grow as they leave the last dial station for the top row, then
+shrink and turn back onto the lower-centered dial. Blinking eyes follow the gap between
+hours and minutes. The 11–12–1 arc is reserved for this moving time display.
+All numerals are made solely from light bulbs, not printed text. Brighter treetop bulbs
+and the current second's icy-blue tree lights glow with soft halos against dark foliage
+and a darker backdrop. The nearest dial tree displays the exact current second outside
+the reserved top arc. Santa flies through the scene and tosses weekday/date
+signs onto the dial, where they swing, slip off independently, and prompt another visit.
+
+From **November 24 through December 27 (inclusive)**, automatic rotation alternates
+Christmas Conveyor with the other eligible families and starts with Christmas.
+Explicit `--StartTheme`, disabled entries, day/night eligibility and non-rotating
+Themesets still take precedence. Older default Themesets gain the new stock entry once;
+custom Themesets are not expanded.
+
+Scatter now schedules wanderers in shuffled order and raises the current magnetic
+targets above the hands. **Periodic Numeral Reunions**, enabled by default, gather the
+numerals every two to four minutes: ten seconds at home, alternating with thirty seconds
+on a wrongly assigned ring, during which the second hand also becomes magnetic.
+**Christmas Surprises** enables seasonal candle/candy-cane hands, Santa hats, fading
+Santa/reindeer faces, and growing zigzag sleigh flybys with at least ten minutes between
+visits. Both switches are available in the theme's Custom Properties.
 
 ## Options, timezones, and ticker
 

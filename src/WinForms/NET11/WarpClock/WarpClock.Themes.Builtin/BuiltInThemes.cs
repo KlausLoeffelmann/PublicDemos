@@ -53,13 +53,18 @@ public static class BuiltInThemes
     public static IClockTheme Logical(ClockThemeVariantKind variant)
         => variant == ClockThemeVariantKind.Day ? new LogicalTheme() : new LogicalTheme(variant);
 
+    public static IClockTheme ChristmasConveyor() => new ChristmasConveyorTheme();
+
+    public static IClockTheme ChristmasConveyor(ClockThemeVariantKind variant)
+        => new ChristmasConveyorTheme().ResolveVariant(variant);
+
     /// <summary>
     ///  All stock theme families in display order. Each returned instance is the family's
     ///  default/catalog entry and advertises its logical variants via
     ///  <see cref="IClockTheme.SupportedVariants"/> / <see cref="IClockTheme.ResolveVariant(ClockThemeVariantKind)"/>.
     /// </summary>
     public static IReadOnlyList<IClockTheme> All()
-        => [RailwayClassic(), ModernMinimal(), AntiqueWorn(), Nerd(), Scatter(), Logical()];
+        => [RailwayClassic(), ChristmasConveyor(), ModernMinimal(), AntiqueWorn(), Nerd(), Scatter(), Logical()];
 
     private static StandardClockDesign CreateRailwayClassicDesign(ClockThemeVariantKind variant)
         => variant switch

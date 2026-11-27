@@ -46,6 +46,7 @@ public sealed class ThemeVariantTests
         Assert.Equal(
         [
             ClockThemeVariants.FormatDisplayName("Railway Classic", ClockThemeVariantKind.Day),
+            ClockThemeVariants.FormatDisplayName("Christmas Conveyor", ClockThemeVariantKind.Day),
             ClockThemeVariants.FormatDisplayName("Modern Minimal", ClockThemeVariantKind.Day),
             ClockThemeVariants.FormatDisplayName("Antique Worn", ClockThemeVariantKind.Day),
             ClockThemeVariants.FormatDisplayName("NERD", ClockThemeVariantKind.Day),
@@ -57,6 +58,7 @@ public sealed class ThemeVariantTests
         Assert.Equal(
         [
             ClockThemeVariants.DayNight,
+            ClockThemeVariants.DayNightOled,
             ClockThemeVariants.DayNight,
             ClockThemeVariants.DayNight,
             ClockThemeVariants.DayNight,
@@ -75,7 +77,8 @@ public sealed class ThemeVariantTests
             new("Modern Minimal", BuiltInThemes.ModernMinimal, 69, ThemeCapabilities.Default, ClockThemeVariants.DayNight),
             new("Antique Worn", BuiltInThemes.AntiqueWorn, 78, ThemeCapabilities.Default, ClockThemeVariants.DayNight),
             new("NERD", BuiltInThemes.Nerd, 7, ThemeCapabilities.Default, ClockThemeVariants.DayNight),
-            new("Scatter (Magnetic)", BuiltInThemes.Scatter, 20, new ThemeCapabilities
+            new("Christmas Conveyor", BuiltInThemes.ChristmasConveyor, 18, ThemeCapabilities.Default, ClockThemeVariants.DayNightOled),
+            new("Scatter (Magnetic)", BuiltInThemes.Scatter, 21, new ThemeCapabilities
             {
                 FreeFloating = true,
                 HandsFollowFaceRotation = true,
