@@ -80,11 +80,14 @@ Key types:
   rejects unsupported requests. `FreeFloating` aims the hour hand at the `HourMarker`
   anchors but the minute/second hands at the 60 `MinuteTick` anchors — a theme that
   does not materialize minute ticks gets the engine's default radial ring for those
-  hands. `MagneticNumerals` uses only the current live hour-numeral anchor, then adds
-  the authoritative clockwise progress through that numeral's 30-degree interval.
-  Hour hands use one numeral per hour; minute and second hands use one numeral per
-  five units. Exact boundaries point at the numeral center, and the next numeral is
-  never used as an interpolation target. A theme whose design depends on this aiming
+  hands. `MagneticNumerals` uses the nearest live hour-numeral anchor, switching to
+  the later numeral halfway through each interval (half past the hour, or 2.5 minutes/
+  seconds after a five-unit mark). Signed compensation preserves authoritative progress
+  on either side of that numeral without interpolating between anchors. Target selection
+  uses displayed time independently of crawl/tick lag; compensation still honors the
+  selected hand motion. `ClockMagneticNumeralTarget.Resolve(hand, ctx.Time)` exposes the
+  same target selection for theme effects such as foreground layering.
+  A theme whose design depends on this aiming
   must request `MagneticNumerals` explicitly: that mode is honored even when the
   host's global magnetic switch is off, whereas `ThemeCapabilities.MagneticByDefault`
   is only a hint the host may ignore.

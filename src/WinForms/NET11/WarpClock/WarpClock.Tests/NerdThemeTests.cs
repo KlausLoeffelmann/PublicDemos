@@ -6,18 +6,40 @@ namespace WarpClock.Tests;
 public sealed class NerdThemeTests
 {
     [Fact]
-    public void NerdPaletteUsesDistinctHourMinuteAndSecondLedBanks()
+    public void NerdPaletteUsesTheSameBrightColoredLedsInBothVariants()
     {
         NerdThemePalette day = NerdTheme.CreatePalette(ClockThemeVariantKind.Day);
         NerdThemePalette night = NerdTheme.CreatePalette(ClockThemeVariantKind.Night);
 
-        Assert.NotEqual(day.HourOn.ToArgb(), day.MinuteOn.ToArgb());
-        Assert.NotEqual(day.MinuteOn.ToArgb(), day.SecondOn.ToArgb());
-        Assert.NotEqual(night.HourOn.ToArgb(), night.MinuteOn.ToArgb());
-        Assert.NotEqual(night.MinuteOn.ToArgb(), night.SecondOn.ToArgb());
-        Assert.NotEqual(day.HourOn.ToArgb(), day.HourOff.ToArgb());
-        Assert.NotEqual(day.MinuteOn.ToArgb(), day.MinuteOff.ToArgb());
-        Assert.NotEqual(day.SecondOn.ToArgb(), day.SecondOff.ToArgb());
+        Assert.Equal(day.HourOn, night.HourOn);
+        Assert.Equal(day.HourOff, night.HourOff);
+        Assert.Equal(day.MinuteOn, night.MinuteOn);
+        Assert.Equal(day.MinuteOff, night.MinuteOff);
+        Assert.Equal(day.SecondOn, night.SecondOn);
+        Assert.Equal(day.SecondOff, night.SecondOff);
+        Assert.True(day.HourOn.B > day.HourOn.R && day.HourOn.B > day.HourOn.G);
+        Assert.True(day.MinuteOn.R > day.MinuteOn.G && day.MinuteOn.R > day.MinuteOn.B);
+        Assert.True(day.SecondOn.G > day.SecondOn.R && day.SecondOn.G > day.SecondOn.B);
+        Assert.True(day.HourOn.GetBrightness() > day.HourOff.GetBrightness());
+        Assert.True(day.MinuteOn.GetBrightness() > day.MinuteOff.GetBrightness());
+        Assert.True(day.SecondOn.GetBrightness() > day.SecondOff.GetBrightness());
+    }
+
+    [Theory]
+    [InlineData(0f, false)]
+    [InlineData(90f, true)]
+    [InlineData(180f, false)]
+    [InlineData(270f, true)]
+    public void SecondsTilesHaveRadialSixteenByNineOrientation(float angle, bool horizontal)
+    {
+        System.Drawing.PointF[] tile = NerdRenderer.CreateSecondsTile(
+            new System.Drawing.PointF(0f, 0f), angle,
+            NerdThemeGeometry.SledLedLength, NerdThemeGeometry.SledLedWidth);
+        float xExtent = tile.Max(point => point.X) - tile.Min(point => point.X);
+        float yExtent = tile.Max(point => point.Y) - tile.Min(point => point.Y);
+
+        Assert.Equal(horizontal ? 20f : 11.25f, xExtent, 3);
+        Assert.Equal(horizontal ? 11.25f : 20f, yExtent, 3);
     }
 
     [Fact]
@@ -476,7 +498,7 @@ public sealed class NerdThemeTests
             NerdThemeGeometry.MinuteBankInnerRadius
             + ((NerdThemeGeometry.MinuteBitCount - 1) * NerdThemeGeometry.BladeLedPitch);
         float sledPitch = 2f
-            * NerdThemeGeometry.SledRadius
+            * NerdThemeGeometry.GetSledTrackRadius(NerdThemeGeometry.SledTrackCount - 1)
             * MathF.Sin(
                 (NerdThemeGeometry.SledLedHalfSpanDegrees
                     * 2f
@@ -491,7 +513,8 @@ public sealed class NerdThemeTests
         Assert.True(
             outermostMinuteCenter + NerdThemeGeometry.LedRadius
             <= NerdThemeGeometry.BladeTopRadius);
-        Assert.True(sledPitch >= NerdThemeGeometry.LedRadius * 2f);
+        Assert.True(sledPitch >= NerdThemeGeometry.SledLedWidth * 1.45f);
+        Assert.True(NerdThemeGeometry.SledLedLength * 1.45f <= NerdThemeGeometry.SledHalfThickness * 2f);
         Assert.True(NerdThemeGeometry.SledHalfSpanDegrees * 2f < 30f);
         Assert.True(
             NerdThemeGeometry.SledTrackSpacing

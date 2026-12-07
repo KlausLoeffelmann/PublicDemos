@@ -310,6 +310,36 @@ public sealed class ScatterThemeTests
         Assert.True(orders.Count > 1, "Separate activations must not start the same index-ordered movers.");
     }
 
+    [Theory]
+    [InlineData(ClockHandKind.Hour, 9, 30, 0, 0, 9, 10)]
+    [InlineData(ClockHandKind.Minute, 9, 12, 30, 0, 2, 3)]
+    [InlineData(ClockHandKind.Second, 9, 20, 12, 500, 2, 3)]
+    public void ScatterPromotesTheNewAnchorAtEachHandsMidpoint(
+        ClockHandKind hand, int hour, int minute, int second, int millisecond, int previous, int next)
+    {
+        ScatterTheme theme = new() { BeginNumeralsShuffelingAfterSec = 5, FlyNumeralsToOriginsAfterMin = 1 };
+        IThemeAnimator animator = theme.CreateAnimator(new Random(42));
+        TestTickContext context = new(theme.CreateElements());
+        animator.Initialize(context);
+        if (hand == ClockHandKind.Second)
+        {
+            Advance(animator, context, 139f, 0.1f);
+            Assert.Equal(ClockHandTargetMode.MagneticNumerals, context.GetParameters(ClockElementId.SecondHand).HandTargetMode);
+        }
+
+        ClockTimeSnapshot midpoint = CreateTime(2026, 8, 19, hour, minute, second, millisecond);
+        DateTime before = midpoint.Now.AddMilliseconds(-1);
+        context.FrameDelta = TimeSpan.Zero;
+        context.Time = CreateTime(2026, 8, 19, before.Hour, before.Minute, before.Second, before.Millisecond);
+        animator.OnTick(context);
+        Assert.Equal(60, context.GetParameters(ClockElementId.HourMarker(previous)).ZOrder);
+        Assert.Equal(20, context.GetParameters(ClockElementId.HourMarker(next)).ZOrder);
+        context.Time = midpoint;
+        animator.OnTick(context);
+        Assert.Equal(20, context.GetParameters(ClockElementId.HourMarker(previous)).ZOrder);
+        Assert.Equal(60, context.GetParameters(ClockElementId.HourMarker(next)).ZOrder);
+    }
+
     [Fact]
     public void ScatterRenderer_TimeZoneLabelPrefersAmbientAliasAndDesignation()
     {

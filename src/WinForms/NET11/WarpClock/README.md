@@ -32,6 +32,12 @@ hour hand's tip follows them; you still cannot make it lie about the time.
   eases a hand toward a relocated target.
 - A global **face rotation** can spin the dial with or without the hands.
 
+Magnetic hands follow the **nearest numeral**, switching at the interval midpoint:
+the minute hand changes from 2 to 3 at **12 minutes 30 seconds**, and the hour hand
+from 2 to 3 at **02:30**. The second hand follows the same five-second scale when
+magnetic. Signed compensation around the selected anchor preserves the displayed
+time and the selected hand motion; invisible numerals still retain the last valid target.
+
 ## Projects
 
 | Project | Role |
@@ -42,6 +48,10 @@ hour hand's tip follows them; you still cannot make it lie about the time.
 | `WarpClock.Tests` / `WarpClock.Engine.Tests` / `WarpClock.App.Tests` | Focused xUnit coverage for theme contracts and catalogs, OLED transforms, scheduling, persistence, plug-in loading, CLI parsing, and diagnostics. |
 | `WarpClock.App` | Hosted kiosk application with centralized logging/exception routing, Themesets, Tools/Options, timezone rotation, a global ticker, complete UI persistence, diagnostics, and a reloadable plug-in catalog. |
 | `WarpClock.Themes.SunFlower` | Sample plug-in: a sunflower dial whose numerals are bees that spin a full turn when a branch-hand sweeps over them. |
+
+NERD uses the same bright-on, dark-off binary LEDs in its Day and Night variants:
+blue for hours, red for minutes, and green radial tiles on the curved seconds sleds.
+The sleds display the seconds corresponding to their own positions.
 
 ## Kiosk mode
 

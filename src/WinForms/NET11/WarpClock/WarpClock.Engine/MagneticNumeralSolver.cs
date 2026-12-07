@@ -12,10 +12,10 @@ namespace WarpClock.Engine;
 /// </summary>
 /// <remarks>
 ///  <para>
-///   Each hand aims only at its current numeral anchor, then adds the normal clockwise
-///   elapsed-time angle within that numeral's 30-degree interval. Hour hands use one
-///   numeral per hour; minute and second hands use one numeral per five units.
-///   The later numeral is never part of the target calculation.
+///   Each hand aims at the nearest numeral anchor, switching to the later numeral at
+///   the authoritative interval midpoint. Signed compensation preserves progress
+///   before and after the selected numeral. Hour intervals span one hour; minute and
+///   second intervals span five units. Only the selected live anchor is consulted.
 ///   Themes opt a hand in with <see cref="ClockHandTargetMode.MagneticNumerals"/> and out
 ///   with <see cref="ClockHandTargetMode.Radial"/>; the host's global magnetic switch
 ///   decides for every hand that states neither.
@@ -29,8 +29,9 @@ namespace WarpClock.Engine;
 ///  </para>
 ///  <para>
 ///   Exact hour/five-minute/five-second boundaries have zero compensation and therefore
-///   point directly at the new numeral. Between boundaries the live anchor is tracked
-///   continuously while the compensation advances clockwise.
+///   point directly at the numeral when using continuous motion. Between boundaries
+///   the compensation runs from -15 to +15 degrees around the nearest numeral,
+///   with the selected hand motion layered onto that compensation.
 ///  </para>
 /// </remarks>
 internal sealed class MagneticNumeralSolver

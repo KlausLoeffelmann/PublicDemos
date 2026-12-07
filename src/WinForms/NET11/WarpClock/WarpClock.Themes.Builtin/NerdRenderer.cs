@@ -122,11 +122,10 @@ internal sealed class NerdRenderer(NerdThemePalette palette) : IClockElementRend
                 1f,
                 NerdBinaryLayout.SecondAtAngle(ctx.Parameters.ExtraRotationDegrees),
                 0f);
-        NerdThemePalette displayPalette = ApplyOpacity(palette, ctx.Parameters.Opacity);
         float cx = ctx.ContentSize.Width / 2f;
         float pivotY = ctx.Pivot.Y;
         float scale = ctx.Scale;
-        using var blade = new SolidBrush(displayPalette.Blade);
+        using var blade = new SolidBrush(ApplyOpacity(palette.Blade, ctx.Parameters.Opacity));
         g.FillPolygon(
             blade,
             CreateSledPolygon(cx, pivotY, scale, state.TrackRadius, state.BeamScale));
@@ -138,7 +137,7 @@ internal sealed class NerdRenderer(NerdThemePalette palette) : IClockElementRend
             state.TrackRadius,
             state.BeamScale,
             state.PositionSecond,
-            displayPalette);
+            ctx.Parameters.Opacity);
         DrawSledCheatLabel(g, state, cx, pivotY, scale);
     }
 
@@ -167,7 +166,7 @@ internal sealed class NerdRenderer(NerdThemePalette palette) : IClockElementRend
         return points;
     }
 
-    private static void DrawRadialBank(
+    internal static void DrawRadialBank(
         ID2DGraphics g,
         float cx,
         float pivotY,
@@ -182,12 +181,17 @@ internal sealed class NerdRenderer(NerdThemePalette palette) : IClockElementRend
         for (int slot = 0; slot < bitCount; slot++)
         {
             float distance = (innerRadius + (slot * NerdThemeGeometry.BladeLedPitch)) * scale;
-            g.FillEllipse(
-                NerdBinaryLayout.IsBitOn(value, slot, bitCount, leastSignificantBitFirst: true) ? on : off,
-                cx - radius,
-                pivotY - distance - radius,
-                radius * 2f,
-                radius * 2f);
+            float y = pivotY - distance;
+            bool lit = NerdBinaryLayout.IsBitOn(value, slot, bitCount, leastSignificantBitFirst: true);
+            if (lit)
+            {
+                float glowRadius = radius * 1.45f;
+                g.FillEllipse(ApplyOpacity(on, 0.10f), cx - glowRadius, y - glowRadius, glowRadius * 2f, glowRadius * 2f);
+                glowRadius = radius * 1.2f;
+                g.FillEllipse(ApplyOpacity(on, 0.16f), cx - glowRadius, y - glowRadius, glowRadius * 2f, glowRadius * 2f);
+            }
+
+            g.FillEllipse(lit ? on : off, cx - radius, y - radius, radius * 2f, radius * 2f);
         }
     }
 
@@ -199,11 +203,14 @@ internal sealed class NerdRenderer(NerdThemePalette palette) : IClockElementRend
         float trackRadius,
         float beamScale,
         int second,
-        NerdThemePalette displayPalette)
+        float opacity)
     {
         float radius = trackRadius * scale;
-        float ledRadius = NerdThemeGeometry.LedRadius * beamScale * scale;
+        float length = NerdThemeGeometry.SledLedLength * beamScale * scale;
+        float width = NerdThemeGeometry.SledLedWidth * beamScale * scale;
         bool lsbFirst = NerdBinaryLayout.SecondsUseLeastSignificantBitFirst(second);
+        Color on = ApplyOpacity(palette.SecondOn, opacity);
+        Color off = ApplyOpacity(palette.SecondOff, opacity);
 
         for (int slot = 0; slot < NerdThemeGeometry.SecondBitCount; slot++)
         {
@@ -211,15 +218,34 @@ internal sealed class NerdRenderer(NerdThemePalette palette) : IClockElementRend
             float halfSpan = NerdThemeGeometry.SledLedHalfSpanDegrees * beamScale;
             float angle = -halfSpan + (2f * halfSpan * t);
             PointF center = PointOnHandArc(cx, pivotY, radius, angle);
-            g.FillEllipse(
-                NerdBinaryLayout.IsBitOn(second, slot, NerdThemeGeometry.SecondBitCount, lsbFirst)
-                    ? displayPalette.SecondOn
-                    : displayPalette.SecondOff,
-                center.X - ledRadius,
-                center.Y - ledRadius,
-                ledRadius * 2f,
-                ledRadius * 2f);
+            bool lit = NerdBinaryLayout.IsBitOn(second, slot, NerdThemeGeometry.SecondBitCount, lsbFirst);
+            if (lit)
+            {
+                using var outerGlow = new SolidBrush(ApplyOpacity(on, 0.10f));
+                using var innerGlow = new SolidBrush(ApplyOpacity(on, 0.16f));
+                g.FillPolygon(outerGlow, CreateSecondsTile(center, angle, length * 1.45f, width * 1.45f));
+                g.FillPolygon(innerGlow, CreateSecondsTile(center, angle, length * 1.2f, width * 1.2f));
+            }
+
+            using var brush = new SolidBrush(lit ? on : off);
+            g.FillPolygon(brush, CreateSecondsTile(center, angle, length, width));
         }
+    }
+
+    internal static PointF[] CreateSecondsTile(PointF center, float angleDegrees, float length, float width)
+    {
+        float radians = angleDegrees * (MathF.PI / 180f);
+        float radialX = MathF.Sin(radians) * length / 2f;
+        float radialY = -MathF.Cos(radians) * length / 2f;
+        float tangentX = MathF.Cos(radians) * width / 2f;
+        float tangentY = MathF.Sin(radians) * width / 2f;
+        return
+        [
+            new(center.X + radialX + tangentX, center.Y + radialY + tangentY),
+            new(center.X + radialX - tangentX, center.Y + radialY - tangentY),
+            new(center.X - radialX - tangentX, center.Y - radialY - tangentY),
+            new(center.X - radialX + tangentX, center.Y - radialY + tangentY),
+        ];
     }
 
     private void DrawHandCheatLabels(
@@ -354,23 +380,6 @@ internal sealed class NerdRenderer(NerdThemePalette palette) : IClockElementRend
         return new PointF(
             cx + (MathF.Sin(radians) * radius),
             pivotY - (MathF.Cos(radians) * radius));
-    }
-
-    private static NerdThemePalette ApplyOpacity(NerdThemePalette source, float opacity)
-    {
-        int alpha = (int)MathF.Round(Math.Clamp(opacity, 0f, 1f) * 255f);
-        Color Fade(Color color) => Color.FromArgb(alpha * color.A / 255, color);
-
-        return source with
-        {
-            Blade = Fade(source.Blade),
-            HourOn = Fade(source.HourOn),
-            HourOff = Fade(source.HourOff),
-            MinuteOn = Fade(source.MinuteOn),
-            MinuteOff = Fade(source.MinuteOff),
-            SecondOn = Fade(source.SecondOn),
-            SecondOff = Fade(source.SecondOff),
-        };
     }
 
     private static Color ApplyOpacity(Color color, float opacity)

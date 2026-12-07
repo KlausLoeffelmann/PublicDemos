@@ -37,9 +37,8 @@ public sealed class ScatterMagneticAimingTests
         Assert.Equal(ClockHandTargetMode.MagneticNumerals, rig.EffectiveTargetMode(ClockElementId.MinuteHand));
         Assert.Equal(ClockHandTargetMode.Radial, rig.EffectiveTargetMode(ClockElementId.SecondHand));
 
-        // Both hands use their current live numeral plus authoritative clockwise
-        // compensation within that numeral's interval.
-        AssertNumeralHasWandered(rig, 0);
+        // Both hands use the nearest live numeral plus signed time compensation.
+        AssertNumeralHasWandered(rig, 1);
         AssertNumeralHasWandered(rig, 10);
         AssertAngle(rig.ExpectedMagneticAngle(ClockHandKind.Minute), rig.MinuteRotation);
         AssertAngle(rig.ExpectedMagneticAngle(ClockHandKind.Hour), rig.HourRotation);
@@ -57,17 +56,18 @@ public sealed class ScatterMagneticAimingTests
     }
 
     [Fact]
-    public void ScatterMinuteHand_StepsToTheNextLiveNumeralEveryFiveMinutes()
+    public void ScatterMinuteHand_SwitchesHalfwayBetweenFiveMinuteMarks()
     {
         ScatterAimingRig rig = new(magneticNumeralsEnabled: false);
 
         (int Minute, int Numeral)[] samples =
         [
-            (3, 0),
+            (3, 1),
             (7, 1),
             (12, 2),
-            (23, 4),
-            (58, 11),
+            (13, 3),
+            (23, 5),
+            (58, 0),
         ];
 
         foreach ((int minute, int numeral) in samples)
@@ -87,13 +87,12 @@ public sealed class ScatterMagneticAimingTests
     {
         ScatterAimingRig rig = new(magneticNumeralsEnabled: false);
 
-        // Both instants map to numeral 2 (minutes 10..14), so any change in the minute
-        // hand's angle can only come from the numeral itself having moved.
+        // Both instants remain in numeral 2's midpoint-to-midpoint window.
         rig.AdvanceTo(Start.AddMinutes(10).AddSeconds(30));
         PointF firstAnchor = rig.NumeralAnchor(2);
         float firstAngle = rig.MinuteRotation;
 
-        rig.AdvanceTo(Start.AddMinutes(14).AddSeconds(30));
+        rig.AdvanceTo(Start.AddMinutes(12).AddSeconds(15));
         PointF secondAnchor = rig.NumeralAnchor(2);
 
         AssertAngle(rig.ExpectedMagneticAngle(ClockHandKind.Minute), rig.MinuteRotation);
@@ -221,11 +220,6 @@ public sealed class ScatterMagneticAimingTests
 
         public float ExpectedMagneticAngle(ClockHandKind hand)
         {
-            MagneticNumeralPosition position = MagneticNumeralPosition.Resolve(
-                hand,
-                _context.Time,
-                ClockHandMotion.Crawling,
-                GlideDurationSeconds);
             ClockElementId handId = hand switch
             {
                 ClockHandKind.Hour => ClockElementId.HourHand,
@@ -233,6 +227,11 @@ public sealed class ScatterMagneticAimingTests
                 ClockHandKind.Second => ClockElementId.SecondHand,
                 _ => throw new ArgumentOutOfRangeException(nameof(hand)),
             };
+            MagneticNumeralPosition position = MagneticNumeralPosition.Resolve(
+                hand,
+                _context.Time,
+                ParametersFor(handId).HandMotion ?? ClockHandMotion.Crawling,
+                GlideDurationSeconds);
 
             return ClockMath.Normalize360(
                 ClockMath.AngleTo(AnchorOf(handId), NumeralAnchor(position.NumeralIndex))
@@ -296,7 +295,7 @@ public sealed class ScatterMagneticAimingTests
                 Pivot = AnchorOf(id),
                 Time = _context.Time,
                 RequestedTargetMode = parameters.HandTargetMode,
-                Motion = ClockHandMotion.Crawling,
+                Motion = parameters.HandMotion ?? ClockHandMotion.Crawling,
                 ThemeSupportsFreeFloating = capabilities.FreeFloating,
                 HandsFollowFaceRotation = capabilities.HandsFollowFaceRotation,
                 MagneticNumeralsEnabled = _magneticNumeralsEnabled,

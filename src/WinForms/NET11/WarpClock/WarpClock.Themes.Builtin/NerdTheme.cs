@@ -10,13 +10,15 @@ internal sealed record NerdThemePalette(
     Color FaceRed,
     Color FaceGreen,
     Color Grid,
-    Color Blade,
-    Color HourOn,
-    Color HourOff,
-    Color MinuteOn,
-    Color MinuteOff,
-    Color SecondOn,
-    Color SecondOff);
+    Color Blade)
+{
+    public Color HourOn => Color.FromArgb(42, 145, 255);
+    public Color HourOff => Color.FromArgb(4, 22, 48);
+    public Color MinuteOn => Color.FromArgb(255, 54, 54);
+    public Color MinuteOff => Color.FromArgb(48, 5, 5);
+    public Color SecondOn => Color.FromArgb(42, 235, 96);
+    public Color SecondOff => Color.FromArgb(4, 43, 13);
+}
 
 internal static class NerdThemeGeometry
 {
@@ -42,6 +44,8 @@ internal static class NerdThemeGeometry
     public const float SledHalfSpanDegrees = 12f;
     public const float SledHalfThickness = 18f;
     public const float SledLedHalfSpanDegrees = 10f;
+    public const float SledLedLength = 20f;
+    public const float SledLedWidth = SledLedLength * 9f / 16f;
     public const int SledTrackCount = 4;
     public const float SledTrackSpacing = 48f;
     public const float SledTrackTransitionSeconds = 0.65f;
@@ -68,7 +72,7 @@ public sealed class NerdTheme : IClockTheme
 {
     private const string BaseName = "NERD";
     private const string BaseDescription =
-        "Curved binary seconds sled with blue hour LEDs and red minute LEDs on its rotating blade.";
+        "Curved binary seconds sled with green tiles and blue hour and red minute LEDs on its rotating blade.";
 
     private readonly ClockThemeVariantKind _variant;
     private readonly NerdThemePalette _palette;
@@ -295,25 +299,13 @@ public sealed class NerdTheme : IClockTheme
                 FaceRed: Color.FromArgb(226, 92, 112),
                 FaceGreen: Color.FromArgb(72, 198, 146),
                 Grid: Color.FromArgb(25, 39, 61),
-                Blade: Color.FromArgb(150, 38, 48, 70),
-                HourOn: Color.FromArgb(12, 58, 112),
-                HourOff: Color.FromArgb(206, 229, 244),
-                MinuteOn: Color.FromArgb(122, 18, 34),
-                MinuteOff: Color.FromArgb(241, 210, 210),
-                SecondOn: Color.FromArgb(12, 82, 52),
-                SecondOff: Color.FromArgb(207, 228, 216)),
+                Blade: Color.FromArgb(150, 38, 48, 70)),
             ClockThemeVariantKind.Night => new NerdThemePalette(
                 FaceBlue: Color.FromArgb(18, 56, 91),
                 FaceRed: Color.FromArgb(82, 28, 43),
                 FaceGreen: Color.FromArgb(18, 72, 55),
                 Grid: Color.FromArgb(112, 122, 136),
-                Blade: Color.FromArgb(108, 48, 56, 68),
-                HourOn: Color.FromArgb(102, 176, 216),
-                HourOff: Color.FromArgb(36, 55, 68),
-                MinuteOn: Color.FromArgb(204, 122, 122),
-                MinuteOff: Color.FromArgb(70, 41, 45),
-                SecondOn: Color.FromArgb(92, 168, 123),
-                SecondOff: Color.FromArgb(35, 62, 48)),
+                Blade: Color.FromArgb(108, 48, 56, 68)),
             _ => throw ClockThemeVariants.CreateUnsupportedVariantException(BaseName, ClockThemeVariants.DayNight, variant),
         };
 }

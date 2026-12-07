@@ -653,9 +653,9 @@ public sealed class ScatterTheme : IClockTheme
             second.HandTargetMode = magneticSecond ? ClockHandTargetMode.MagneticNumerals : ClockHandTargetMode.Radial;
             second.HandMotion = magneticSecond ? ClockHandMotion.Tick : null;
 
-            int hour = context.Time.Now.Hour % 12;
-            int minute = context.Time.Now.Minute / 5;
-            int secondNumeral = context.Time.Now.Second / 5;
+            int hour = ClockMagneticNumeralTarget.Resolve(ClockHandKind.Hour, context.Time).NumeralIndex;
+            int minute = ClockMagneticNumeralTarget.Resolve(ClockHandKind.Minute, context.Time).NumeralIndex;
+            int secondNumeral = ClockMagneticNumeralTarget.Resolve(ClockHandKind.Second, context.Time).NumeralIndex;
             for (int i = 0; i < 12; i++)
             {
                 context.GetParameters(ClockElementId.HourMarker(i)).ZOrder =

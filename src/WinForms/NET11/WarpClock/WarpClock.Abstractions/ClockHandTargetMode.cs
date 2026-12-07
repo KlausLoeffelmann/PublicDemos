@@ -15,8 +15,8 @@ public enum ClockHandTargetMode
     FreeFloating,
 
     /// <summary>
-    ///  Point from the current hour numeral wherever the theme placed it, then advance
-    ///  clockwise through that numeral's interval at the hand's authoritative rate.
+    ///  Point from the nearest hour numeral wherever the theme placed it, switching
+    ///  at interval midpoints and applying signed authoritative time compensation.
     ///  Unlike the other modes this one is honored even when the host's global
     ///  magnetic-numerals switch is off.
     /// </summary>
