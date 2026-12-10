@@ -1,10 +1,7 @@
-﻿namespace CameraControlDemo
+namespace CameraControlDemo
 {
     partial class MainForm
     {
-        /// <summary>
-        ///  Required designer variable.
-        /// </summary>
         private System.ComponentModel.IContainer components = null;
 
         /// <summary>
@@ -22,67 +19,112 @@
 
         #region Windows Form Designer generated code
 
-        /// <summary>
-        ///  Required method for Designer support - do not modify
-        ///  the contents of this method with the code editor.
-        /// </summary>
         private void InitializeComponent()
         {
-            _rootLayout = new TableLayoutPanel();
+            components = new System.ComponentModel.Container();
             _controlBar = new ToolStrip();
+            _keepAspectRatioButton = new ToolStripButton();
+            _refreshButton = new ToolStripButton();
+            _fullScreenButton = new ToolStripButton();
+            _originalSizeButton = new ToolStripButton();
+            _snapshotButton = new ToolStripButton();
             _cameraLabel = new ToolStripLabel();
             _cameraComboBox = new ToolStripComboBox();
             _formatLabel = new ToolStripLabel();
             _formatComboBox = new ToolStripComboBox();
-            _captureSeparator = new ToolStripSeparator();
-            _keepAspectRatioButton = new ToolStripButton();
-            _refreshButton = new ToolStripButton();
-            _viewSeparator = new ToolStripSeparator();
-            _fullScreenButton = new ToolStripButton();
             _cameraView = new CameraView();
-            components = new System.ComponentModel.Container();
-            _imageFactory = new ToolbarImageFactory(components);
-            _kioskModeManager = new KioskModeManager(components);
-            SuspendLayout();
-            _rootLayout.SuspendLayout();
+            _kioskModeComponent = new KioskModeManager(components);
+            _iconFactory = new CameraControlDemo.Components.IconFactoryComponent(components);
+            _settingsTimer = new System.Windows.Forms.Timer(components);
+            _previewTimer = new System.Windows.Forms.Timer(components);
             _controlBar.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)_kioskModeManager).BeginInit();
-            // 
-            // _rootLayout
-            // 
-            _rootLayout.ColumnCount = 1;
-            _rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            _rootLayout.Controls.Add(_controlBar, 0, 0);
-            _rootLayout.Controls.Add(_cameraView, 0, 1);
-            _rootLayout.Dock = DockStyle.Fill;
-            _rootLayout.Location = new Point(0, 0);
-            _rootLayout.Name = "_rootLayout";
-            _rootLayout.Padding = new Padding(8);
-            _rootLayout.RowCount = 2;
-            _rootLayout.RowStyles.Add(new RowStyle());
-            _rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            _rootLayout.Size = new Size(1239, 703);
-            _rootLayout.TabIndex = 0;
+            ((System.ComponentModel.ISupportInitialize)_kioskModeComponent).BeginInit();
+            SuspendLayout();
             // 
             // _controlBar
             // 
             _controlBar.AccessibleName = "Camera controls";
-            _controlBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            _controlBar.Dock = DockStyle.None;
+            _controlBar.Font = new Font("Segoe UI", 10F, FontStyle.Regular, GraphicsUnit.Point, 0);
             _controlBar.GripStyle = ToolStripGripStyle.Hidden;
-            _controlBar.Items.AddRange(new ToolStripItem[] { _cameraLabel, _cameraComboBox, _formatLabel, _formatComboBox, _captureSeparator, _keepAspectRatioButton, _refreshButton, _viewSeparator, _fullScreenButton });
-            _controlBar.Location = new Point(11, 11);
-            _controlBar.Margin = new Padding(3);
+            _controlBar.ImageScalingSize = new Size(36, 36);
+            _controlBar.Items.AddRange(new ToolStripItem[] { _keepAspectRatioButton, _originalSizeButton, _snapshotButton, _refreshButton, _fullScreenButton, _cameraLabel, _cameraComboBox, _formatLabel, _formatComboBox });
+            _controlBar.Location = new Point(0, 0);
             _controlBar.Name = "_controlBar";
-            _controlBar.Padding = new Padding(4);
-            _controlBar.Size = new Size(1217, 41);
+            _controlBar.Padding = new Padding(9);
+            _controlBar.Size = new Size(1507, 71);
             _controlBar.TabIndex = 0;
             _controlBar.TabStop = true;
+            //
+            // _keepAspectRatioButton
+            //
+            _keepAspectRatioButton.AccessibleName = "Keep aspect ratio";
+            _keepAspectRatioButton.AutoSize = false;
+            _keepAspectRatioButton.Checked = true;
+            _keepAspectRatioButton.CheckOnClick = true;
+            _keepAspectRatioButton.CheckState = CheckState.Checked;
+            _keepAspectRatioButton.DisplayStyle = ToolStripItemDisplayStyle.Image;
+            _keepAspectRatioButton.Font = new Font("Segoe UI", 10F, FontStyle.Regular, GraphicsUnit.Point, 0);
+            _keepAspectRatioButton.Margin = new Padding(5);
+            _keepAspectRatioButton.Name = "_keepAspectRatioButton";
+            _keepAspectRatioButton.Size = new Size(52, 40);
+            _keepAspectRatioButton.Text = "Keep aspect ratio";
+            _keepAspectRatioButton.ToolTipText = "Lock the window's video area to the camera aspect ratio";
+            _keepAspectRatioButton.CheckedChanged += KeepAspectRatioButton_CheckedChanged;
+            //
+            // _refreshButton
+            //
+            _refreshButton.AccessibleName = "Refresh cameras";
+            _refreshButton.AutoSize = false;
+            _refreshButton.DisplayStyle = ToolStripItemDisplayStyle.Image;
+            _refreshButton.Margin = new Padding(5);
+            _refreshButton.Name = "_refreshButton";
+            _refreshButton.Size = new Size(52, 40);
+            _refreshButton.Text = "Refresh cameras";
+            _refreshButton.ToolTipText = "Refresh cameras";
+            _refreshButton.Click += RefreshButton_Click;
+            //
+            // _fullScreenButton
+            //
+            _fullScreenButton.AccessibleName = "Toggle fullscreen";
+            _fullScreenButton.AutoSize = false;
+            _fullScreenButton.DisplayStyle = ToolStripItemDisplayStyle.Image;
+            _fullScreenButton.Margin = new Padding(5);
+            _fullScreenButton.Name = "_fullScreenButton";
+            _fullScreenButton.Size = new Size(52, 40);
+            _fullScreenButton.Text = "Toggle fullscreen";
+            _fullScreenButton.ToolTipText = "Toggle fullscreen (F11)";
+            _fullScreenButton.Click += FullScreenButton_Click;
+            //
+            // _originalSizeButton
+            //
+            _originalSizeButton.AccessibleName = "Original size";
+            _originalSizeButton.AutoSize = false;
+            _originalSizeButton.DisplayStyle = ToolStripItemDisplayStyle.Image;
+            _originalSizeButton.Enabled = false;
+            _originalSizeButton.Margin = new Padding(5);
+            _originalSizeButton.Name = "_originalSizeButton";
+            _originalSizeButton.Size = new Size(52, 40);
+            _originalSizeButton.Text = "Original size";
+            _originalSizeButton.ToolTipText = "Size the window for one display pixel per camera pixel";
+            _originalSizeButton.Click += OriginalSizeButton_Click;
+            //
+            // _snapshotButton
+            //
+            _snapshotButton.AccessibleName = "Save snapshot";
+            _snapshotButton.AutoSize = false;
+            _snapshotButton.DisplayStyle = ToolStripItemDisplayStyle.Image;
+            _snapshotButton.Enabled = false;
+            _snapshotButton.Margin = new Padding(5);
+            _snapshotButton.Name = "_snapshotButton";
+            _snapshotButton.Size = new Size(52, 40);
+            _snapshotButton.Text = "Save snapshot";
+            _snapshotButton.ToolTipText = "Save an original-resolution camera frame as PNG";
+            _snapshotButton.Click += SnapshotButton_Click;
             // 
             // _cameraLabel
             // 
-            _cameraLabel.ImageScaling = ToolStripItemImageScaling.None;
             _cameraLabel.Name = "_cameraLabel";
+            _cameraLabel.Size = new Size(126, 47);
             _cameraLabel.Text = "&Camera:";
             // 
             // _cameraComboBox
@@ -90,17 +132,15 @@
             _cameraComboBox.AccessibleName = "Camera";
             _cameraComboBox.AutoSize = false;
             _cameraComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cameraComboBox.DropDownWidth = 400;
             _cameraComboBox.Name = "_cameraComboBox";
-            _cameraComboBox.Size = new Size(250, 33);
-            _cameraComboBox.ToolTipText = "Select the camera to preview";
+            _cameraComboBox.Size = new Size(595, 45);
             _cameraComboBox.SelectedIndexChanged += CameraComboBox_SelectedIndexChanged;
             // 
             // _formatLabel
             // 
-            _formatLabel.ImageScaling = ToolStripItemImageScaling.None;
             _formatLabel.Margin = new Padding(12, 1, 0, 2);
             _formatLabel.Name = "_formatLabel";
+            _formatLabel.Size = new Size(165, 50);
             _formatLabel.Text = "&Resolution:";
             // 
             // _formatComboBox
@@ -108,101 +148,74 @@
             _formatComboBox.AccessibleName = "Capture resolution and frame rate";
             _formatComboBox.AutoSize = false;
             _formatComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            _formatComboBox.DropDownWidth = 400;
             _formatComboBox.Name = "_formatComboBox";
-            _formatComboBox.Size = new Size(260, 33);
-            _formatComboBox.ToolTipText = "Select the capture resolution, frame rate, and pixel format";
+            _formatComboBox.Size = new Size(488, 45);
             _formatComboBox.SelectedIndexChanged += FormatComboBox_SelectedIndexChanged;
-            //
-            // _captureSeparator
-            //
-            _captureSeparator.Name = "_captureSeparator";
-            //
-            // _keepAspectRatioButton
-            //
-            _keepAspectRatioButton.Checked = true;
-            _keepAspectRatioButton.CheckOnClick = true;
-            _keepAspectRatioButton.CheckState = CheckState.Checked;
-            _keepAspectRatioButton.ImageScaling = ToolStripItemImageScaling.None;
-            _keepAspectRatioButton.Name = "_keepAspectRatioButton";
-            _keepAspectRatioButton.Text = "&Fit frame";
-            _keepAspectRatioButton.ToolTipText = "Fit the frame while preserving its aspect ratio; turn off for unscaled 1:1 pixels";
-            _keepAspectRatioButton.CheckedChanged += KeepAspectRatioButton_CheckedChanged;
-            // 
-            // _refreshButton
-            // 
-            _refreshButton.ImageScaling = ToolStripItemImageScaling.None;
-            _refreshButton.Name = "_refreshButton";
-            _refreshButton.Text = "Re&fresh";
-            _refreshButton.ToolTipText = "Refresh the camera list and restart the preview";
-            _refreshButton.Click += RefreshButton_Click;
-            //
-            // _viewSeparator
-            //
-            _viewSeparator.Name = "_viewSeparator";
-            // 
-            // _fullScreenButton
-            // 
-            _fullScreenButton.Alignment = ToolStripItemAlignment.Right;
-            _fullScreenButton.ImageScaling = ToolStripItemImageScaling.None;
-            _fullScreenButton.Name = "_fullScreenButton";
-            _fullScreenButton.Overflow = ToolStripItemOverflow.Never;
-            _fullScreenButton.Text = "F&ullscreen";
-            _fullScreenButton.ToolTipText = "Enter fullscreen (F11); press Esc to return to the window";
-            _fullScreenButton.Click += FullScreenButton_Click;
             // 
             // _cameraView
             // 
             _cameraView.BackColor = Color.Black;
-            _cameraView.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _cameraView.Dock = DockStyle.Fill;
             _cameraView.ForeColor = Color.Gainsboro;
-            _cameraView.Location = new Point(11, 58);
+            _cameraView.Location = new Point(0, 71);
+            _cameraView.Margin = new Padding(6);
             _cameraView.Name = "_cameraView";
-            _cameraView.Size = new Size(1217, 634);
+            _cameraView.Size = new Size(1507, 833);
             _cameraView.TabIndex = 1;
             _cameraView.TabStop = false;
             // 
-            // _kioskModeManager
+            // kioskModeComponent1
             // 
-            _kioskModeManager.ContainerControl = this;
-            _kioskModeManager.EscapeExitsFullScreen = true;
-            _kioskModeManager.ToggleFullScreenKeys = Keys.F11;
-            _kioskModeManager.FullScreenChanged += KioskModeManager_FullScreenChanged;
+            _kioskModeComponent.ContainerControl = this;
+            _kioskModeComponent.FullScreenChanged += KioskMode_FullScreenChanged;
+            //
+            // _settingsTimer
+            //
+            _settingsTimer.Interval = 500;
+            _settingsTimer.Tick += SettingsTimer_Tick;
+            //
+            // _previewTimer
+            //
+            _previewTimer.Interval = 200;
+            _previewTimer.Tick += PreviewTimer_Tick;
             // 
             // MainForm
             // 
-            AutoScaleDimensions = new SizeF(10F, 25F);
+            AutoScaleDimensions = new SizeF(15F, 37F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(1239, 703);
-            Controls.Add(_rootLayout);
+            ClientSize = new Size(1507, 904);
+            Controls.Add(_cameraView);
+            Controls.Add(_controlBar);
             KeyPreview = true;
-            MinimumSize = new Size(640, 480);
+            Margin = new Padding(6);
+            MinimumSize = new Size(160, 120);
             Name = "MainForm";
             StartPosition = FormStartPosition.CenterScreen;
             Text = "Camera Control Demo";
-            _rootLayout.ResumeLayout(false);
-            _rootLayout.PerformLayout();
+            Disposed += MainForm_Disposed;
             _controlBar.ResumeLayout(false);
             _controlBar.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)_kioskModeManager).EndInit();
+            ((System.ComponentModel.ISupportInitialize)_kioskModeComponent).EndInit();
             ResumeLayout(false);
+            PerformLayout();
         }
 
         #endregion
 
-        private TableLayoutPanel _rootLayout;
         private ToolStrip _controlBar;
         private ToolStripLabel _cameraLabel;
         private ToolStripComboBox _cameraComboBox;
         private ToolStripLabel _formatLabel;
         private ToolStripComboBox _formatComboBox;
-        private ToolStripSeparator _captureSeparator;
         private ToolStripButton _keepAspectRatioButton;
         private ToolStripButton _refreshButton;
-        private ToolStripSeparator _viewSeparator;
         private ToolStripButton _fullScreenButton;
         private CameraView _cameraView;
-        private KioskModeManager _kioskModeManager;
-        private ToolbarImageFactory _imageFactory;
+        private KioskModeManager _kioskModeComponent;
+        private Components.IconFactoryComponent _iconFactory;
+        private ToolStripButton _originalSizeButton;
+        private ToolStripButton _snapshotButton;
+        private System.Windows.Forms.Timer _settingsTimer;
+        private System.Windows.Forms.Timer _previewTimer;
     }
 }

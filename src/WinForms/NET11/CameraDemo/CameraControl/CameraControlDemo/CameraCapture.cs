@@ -1,4 +1,9 @@
-﻿using Windows.Media.Capture;
+﻿using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
+using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
 using Windows.Media.MediaProperties;
 
@@ -26,32 +31,61 @@ public sealed record CameraDevice(MediaFrameSourceGroup Group)
 /// <summary>
 ///  A selectable capture format of a camera.
 /// </summary>
-/// <param name="Format">The underlying media frame format.</param>
-public sealed record CameraFormat(MediaFrameFormat Format)
+public sealed record CameraFormat
 {
+    /// <summary>
+    ///  Snapshots display/identity metadata while the format's native source is alive.
+    /// </summary>
+    public CameraFormat(MediaFrameFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        Format = format;
+        Width = (int)format.VideoFormat.Width;
+        Height = (int)format.VideoFormat.Height;
+        Subtype = format.Subtype;
+        uint numerator = format.FrameRate.Numerator;
+        uint denominator = format.FrameRate.Denominator;
+        FrameRate = denominator == 0 ? 0 : numerator / (double)denominator;
+        Id = string.Create(CultureInfo.InvariantCulture,
+            $"{Width}x{Height}:{numerator}/{denominator}:{Subtype}");
+    }
+
+    /// <summary>
+    ///  Gets the native format owned by the source that published this item.
+    /// </summary>
+    public MediaFrameFormat Format { get; }
+
+    /// <summary>
+    ///  Gets a culture-independent format identifier that survives capture sessions.
+    /// </summary>
+    public string Id { get; }
+
     /// <summary>
     ///  Gets the frame width in pixels.
     /// </summary>
-    public int Width => (int)Format.VideoFormat.Width;
+    public int Width { get; }
 
     /// <summary>
     ///  Gets the frame height in pixels.
     /// </summary>
-    public int Height => (int)Format.VideoFormat.Height;
+    public int Height { get; }
 
     /// <summary>
     ///  Gets the nominal frame rate in frames per second.
     /// </summary>
-    public double FrameRate => Format.FrameRate.Denominator == 0
-        ? 0
-        : Format.FrameRate.Numerator / (double)Format.FrameRate.Denominator;
+    public double FrameRate { get; }
+
+    /// <summary>
+    ///  Gets the source pixel-format name without accessing a retired capture session.
+    /// </summary>
+    public string Subtype { get; }
 
     /// <summary>
     ///  Returns a "1920 x 1080 @ 30 fps (NV12)" style description for the ComboBox.
     /// </summary>
     /// <returns>The format description.</returns>
     public override string ToString()
-        => $"{Width} x {Height} @ {FrameRate:0.##} fps ({Format.Subtype})";
+        => $"{Width} x {Height} @ {FrameRate:0.##} fps ({Subtype})";
 }
 
 /// <summary>
@@ -59,7 +93,7 @@ public sealed record CameraFormat(MediaFrameFormat Format)
 /// </summary>
 /// <param name="message">A message suitable for display to the user.</param>
 /// <param name="exception">The underlying exception, when there is one.</param>
-public sealed class CameraErrorEventArgs(string message, Exception? exception = null)
+public sealed class CameraErrorEventArgs(string message, Exception? exception = null, int sessionId = 0)
     : EventArgs
 {
     /// <summary>
@@ -71,6 +105,11 @@ public sealed class CameraErrorEventArgs(string message, Exception? exception = 
     ///  Gets the underlying exception, if any.
     /// </summary>
     public Exception? Exception { get; } = exception;
+
+    /// <summary>
+    ///  Gets the session that failed, so delayed notifications cannot invalidate a newer session.
+    /// </summary>
+    public int SessionId { get; } = sessionId;
 }
 
 /// <summary>
@@ -99,6 +138,9 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
     ///  device or format can never overlap with a running teardown.
     /// </summary>
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Lock _frameSync = new();
+    private TaskCompletionSource<SoftwareBitmap>? _snapshotRequest;
+    private int _sessionId;
 
     /// <summary>
     ///  The active capture session, or <see langword="null"/> while stopped.
@@ -127,6 +169,16 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
     public IReadOnlyList<CameraFormat> SupportedFormats { get; private set; } = [];
 
     /// <summary>
+    ///  Gets the format actually configured on the active source.
+    /// </summary>
+    public CameraFormat? CurrentFormat { get; private set; }
+
+    /// <summary>
+    ///  Gets the current session generation, including stopped sessions.
+    /// </summary>
+    public int SessionId => Volatile.Read(ref _sessionId);
+
+    /// <summary>
     ///  Enumerates all frame source groups that expose a color video source.
     /// </summary>
     /// <returns>The selectable camera devices.</returns>
@@ -145,15 +197,17 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
     /// </summary>
     /// <param name="device">The device to preview.</param>
     /// <param name="format">
-    ///  The capture format to apply, or <see langword="null"/> to keep the source
-    ///  default and simply publish the available formats.
+    ///  The capture format to match against the new source, or <see langword="null"/>
+    ///  to restore the saved preference or use the source default.
     /// </param>
+    /// <param name="preferredFormatId">A saved format to restore when no explicit format is supplied.</param>
     /// <returns>
     ///  <see langword="true"/> when the preview was started successfully.
     /// </returns>
-    public async Task<bool> StartAsync(CameraDevice device, CameraFormat? format)
+    public async Task<bool> StartAsync(CameraDevice device, CameraFormat? format, string? preferredFormatId = null)
     {
         ArgumentNullException.ThrowIfNull(device);
+        string? requestedId = format?.Id ?? preferredFormatId;
 
         await _gate.WaitAsync();
 
@@ -218,13 +272,20 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
                 .OrderByDescending(candidate => candidate.Width * candidate.Height)
                 .ThenByDescending(candidate => candidate.FrameRate)];
 
-            if (format is not null)
+            CameraFormat? requestedFormat = SupportedFormats.FirstOrDefault(candidate => candidate.Id == requestedId);
+            if (format is not null && requestedFormat is null)
             {
-                // Must happen before the reader exists, otherwise the reader keeps
-                // delivering the old geometry.
-                await source.SetFormatAsync(format.Format);
+                throw new InvalidOperationException("The selected format is no longer offered by this camera.");
             }
 
+            if (requestedFormat is not null)
+            {
+                // Formats belong to their source/session. Never pass a previous
+                // MediaCapture's format object into the newly opened source.
+                await source.SetFormatAsync(requestedFormat.Format);
+            }
+
+            CurrentFormat = new CameraFormat(source.CurrentFormat);
             // Bgra8 lets Media Foundation do the conversion - never unpack NV12 here.
             MediaFrameReader reader = await mediaCapture.CreateFrameReaderAsync(
                 source,
@@ -233,7 +294,10 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
             reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
             reader.FrameArrived += OnFrameArrived;
 
-            _frameReader = reader;
+            lock (_frameSync)
+            {
+                _frameReader = reader;
+            }
 
             MediaFrameReaderStartStatus status = await reader.StartAsync();
 
@@ -289,6 +353,65 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
     }
 
     /// <summary>
+    ///  Copies the next frame at its native resolution without reading back the scaled preview.
+    /// </summary>
+    public async Task<SoftwareBitmap> CaptureSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        TaskCompletionSource<SoftwareBitmap> request = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_frameSync)
+        {
+            if (_frameReader is null)
+            {
+                throw new InvalidOperationException("Start a camera before taking a snapshot.");
+            }
+
+            if (_snapshotRequest is not null)
+            {
+                throw new InvalidOperationException("A snapshot is already waiting for a frame.");
+            }
+
+            _snapshotRequest = request;
+        }
+
+        using CancellationTokenRegistration registration = cancellationToken.Register(
+            () => request.TrySetCanceled(cancellationToken));
+        try
+        {
+            return await request.Task;
+        }
+        finally
+        {
+            lock (_frameSync)
+            {
+                if (ReferenceEquals(_snapshotRequest, request))
+                {
+                    _snapshotRequest = null;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    ///  Writes an unscaled camera bitmap to a PNG file.
+    /// </summary>
+    public static async Task SaveSnapshotAsync(SoftwareBitmap bitmap, string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        using InMemoryRandomAccessStream stream = new();
+        BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetSoftwareBitmap(bitmap);
+        await encoder.FlushAsync();
+        using DataReader reader = new(stream.GetInputStreamAt(0));
+        uint length = checked((uint)stream.Size);
+        await reader.LoadAsync(length);
+        byte[] bytes = new byte[length];
+        reader.ReadBytes(bytes);
+        await File.WriteAllBytesAsync(filePath, bytes);
+    }
+
+    /// <summary>
     ///  Determines whether a source info describes a color video stream.
     /// </summary>
     /// <param name="info">The source info to test.</param>
@@ -304,30 +427,56 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
     /// <returns>A task that completes once everything is torn down.</returns>
     private async Task StopCoreAsync()
     {
-        MediaFrameReader? reader = _frameReader;
-        _frameReader = null;
-
-        if (reader is not null)
+        MediaFrameReader? reader;
+        lock (_frameSync)
         {
-            reader.FrameArrived -= OnFrameArrived;
-
-            try
-            {
-                await reader.StopAsync();
-            }
-            catch (Exception)
-            {
-                // The reader may already be gone - nothing useful to report here.
-            }
-
-            reader.Dispose();
+            Interlocked.Increment(ref _sessionId);
+            reader = _frameReader;
+            _frameReader = null;
+            _snapshotRequest?.TrySetException(new InvalidOperationException(
+                "The camera changed or stopped before a snapshot frame arrived."));
+            _snapshotRequest = null;
         }
 
-        MediaCapture? mediaCapture = _mediaCapture;
-        _mediaCapture = null;
-        mediaCapture?.Dispose();
-
-        SupportedFormats = [];
+        try
+        {
+            if (reader is not null)
+            {
+                reader.FrameArrived -= OnFrameArrived;
+                try
+                {
+                    await reader.StopAsync();
+                }
+                catch (ObjectDisposedException ex)
+                {
+                    Trace.TraceWarning("The camera reader was already disposed: {0}", ex);
+                }
+                catch (COMException ex) when (ex.HResult is unchecked((int)0x80000013) or unchecked((int)0xC00D3E85))
+                {
+                    Trace.TraceWarning("The camera reader was already shut down: {0}", ex);
+                }
+                finally
+                {
+                    reader.Dispose();
+                }
+            }
+        }
+        finally
+        {
+            MediaCapture? mediaCapture = _mediaCapture;
+            _mediaCapture = null;
+            SupportedFormats = [];
+            CurrentFormat = null;
+            try
+            {
+                mediaCapture?.Dispose();
+            }
+            finally
+            {
+                // The frame lock is a barrier: no retired callback can present after this clear.
+                _view.ClearFrame();
+            }
+        }
     }
 
     /// <summary>
@@ -337,27 +486,79 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
     /// <param name="args">Unused event data.</param>
     private void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
     {
-        try
+        Exception? failure = null;
+        int sessionId;
+        lock (_frameSync)
         {
-            using MediaFrameReference? frame = sender.TryAcquireLatestFrame();
-
-            VideoMediaFrame? videoFrame = frame?.VideoMediaFrame;
-
-            if (videoFrame is null)
+            if (!ReferenceEquals(sender, _frameReader))
             {
                 return;
             }
 
-            _view.TryPresentFrame(videoFrame);
+            sessionId = SessionId;
+            try
+            {
+                MediaFrameReference? frame = sender.TryAcquireLatestFrame();
+                try
+                {
+                    if (frame?.VideoMediaFrame is not VideoMediaFrame videoFrame)
+                    {
+                        return;
+                    }
+
+                    _view.TryPresentFrame(videoFrame);
+                    if (_snapshotRequest is { Task.IsCompleted: false } request)
+                    {
+                        _snapshotRequest = null;
+                        _ = CopySnapshotAsync(frame, request);
+                        frame = null;
+                    }
+                }
+                finally
+                {
+                    frame?.Dispose();
+                }
+            }
+            catch (Exception ex)
+            {
+                if (Interlocked.Exchange(ref _frameErrorReported, 1) == 0)
+                {
+                    failure = ex;
+                }
+            }
+        }
+
+        if (failure is not null)
+        {
+            Error?.Invoke(this, new CameraErrorEventArgs(
+                $"The camera frame could not be processed: {failure.Message}", failure, sessionId));
+        }
+    }
+
+    private static async Task CopySnapshotAsync(
+        MediaFrameReference frame, TaskCompletionSource<SoftwareBitmap> request)
+    {
+        SoftwareBitmap? bitmap = null;
+        try
+        {
+            using (frame)
+            {
+                VideoMediaFrame videoFrame = frame.VideoMediaFrame;
+                bitmap = videoFrame.Direct3DSurface is { } surface
+                    ? await SoftwareBitmap.CreateCopyFromSurfaceAsync(surface)
+                    : SoftwareBitmap.Copy(videoFrame.SoftwareBitmap
+                        ?? throw new InvalidOperationException("The camera frame has no accessible pixels."));
+            }
+
+            if (!request.TrySetResult(bitmap))
+            {
+                bitmap.Dispose();
+            }
         }
         catch (Exception ex)
         {
-            // Report the first failure per session; without this the control would
-            // just stay black with no indication of why.
-            if (Interlocked.Exchange(ref _frameErrorReported, 1) == 0)
-            {
-                OnError($"The camera frame could not be processed: {ex.Message}", ex);
-            }
+            bitmap?.Dispose();
+            request.TrySetException(ex);
         }
     }
 
@@ -367,5 +568,5 @@ public sealed class CameraCapture(CameraView view) : IAsyncDisposable
     /// <param name="message">A message suitable for display to the user.</param>
     /// <param name="exception">The underlying exception, when there is one.</param>
     private void OnError(string message, Exception? exception = null)
-        => Error?.Invoke(this, new CameraErrorEventArgs(message, exception));
+        => Error?.Invoke(this, new CameraErrorEventArgs(message, exception, SessionId));
 }

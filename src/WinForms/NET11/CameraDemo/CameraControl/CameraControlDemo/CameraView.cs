@@ -81,11 +81,11 @@ public class CameraView : Control
 
     /// <summary>
     ///  Gets or sets whether the frame is centered and scaled to fit while preserving
-    ///  its aspect ratio. When disabled, the frame is drawn 1:1 from the top-left.
+    ///  its aspect ratio. When disabled, the frame is stretched to fill the view.
     /// </summary>
     [DefaultValue(true)]
     [Category("Appearance")]
-    [Description("Letterboxes the frame preserving its aspect ratio instead of drawing it unscaled at 1:1.")]
+    [Description("Letterboxes the frame preserving its aspect ratio instead of stretching it to fill the view.")]
     public bool KeepAspectRatio
     {
         get => _keepAspectRatio;

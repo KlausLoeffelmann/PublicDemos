@@ -199,7 +199,7 @@ internal sealed unsafe class DirectXCameraRenderer : IDisposable
     /// <param name="surface">A GPU-backed camera surface, when available.</param>
     /// <param name="softwareBitmap">A CPU-backed camera bitmap used as fallback.</param>
     /// <param name="keepAspectRatio">
-    ///  Whether to center and letterbox the frame instead of drawing it 1:1.
+    ///  Whether to center and letterbox the frame instead of stretching it to fill.
     /// </param>
     /// <param name="backgroundColor">The color used outside the destination rectangle.</param>
     /// <param name="frameSize">Receives the presented source dimensions.</param>
@@ -610,9 +610,7 @@ internal sealed unsafe class DirectXCameraRenderer : IDisposable
             source,
             &destination,
             1f,
-            keepAspectRatio
-                ? D2D1_BITMAP_INTERPOLATION_MODE.D2D1_BITMAP_INTERPOLATION_MODE_LINEAR
-                : D2D1_BITMAP_INTERPOLATION_MODE.D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+            D2D1_BITMAP_INTERPOLATION_MODE.D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
             null);
 
         _d2dContext.EndDraw(null, null);
@@ -640,7 +638,7 @@ internal sealed unsafe class DirectXCameraRenderer : IDisposable
         };
 
     /// <summary>
-    ///  Computes either a centered letterbox rectangle or an unscaled origin rectangle.
+    ///  Computes either a centered letterbox rectangle or a stretched target rectangle.
     /// </summary>
     /// <param name="source">Source dimensions.</param>
     /// <param name="target">Target dimensions.</param>
@@ -657,8 +655,8 @@ internal sealed unsafe class DirectXCameraRenderer : IDisposable
             {
                 left = 0,
                 top = 0,
-                right = source.Width,
-                bottom = source.Height
+                right = target.Width,
+                bottom = target.Height
             };
         }
 

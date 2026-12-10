@@ -1,138 +1,409 @@
-﻿namespace CameraControlDemo;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using CameraControlDemo.Components;
+using Windows.Graphics.Imaging;
+
+namespace CameraControlDemo;
 
 /// <summary>
-///  Demo shell that lets the user pick a camera and a capture resolution and shows the
-///  live feed in a <see cref="CameraView"/>.
+///  Selects and previews cameras, retaining window placement and per-camera formats.
 /// </summary>
 public partial class MainForm : Form
 {
-    /// <summary>
-    ///  The capture engine driving <c>_cameraView</c>.
-    /// </summary>
+    private const float BaseFontSize = 10F;
     private readonly CameraCapture _capture;
-
-    /// <summary>
-    ///  Set while a ComboBox <c>DataSource</c> is being filled, so the resulting
-    ///  <c>SelectedIndexChanged</c> notifications do not restart the camera.
-    /// </summary>
+    private readonly SemaphoreSlim _operationGate = new(1, 1);
+    private readonly string _settingsPath = CameraSettings.FilePath;
+    private CameraSettings _settings = new();
+    private Font? _scaledFont;
+    private Size _frameSize;
+    private Rectangle _windowedBounds;
+    private bool _windowedMaximized;
+    private bool _settingsLoaded;
+    private bool _toolbarVisible = true;
     private bool _suppressSelectionChanged;
-
-    /// <summary>
-    ///  Set while the form is shutting down, so no further restarts are attempted.
-    /// </summary>
+    private bool _adjustingBounds;
+    private bool _changingFullScreen;
+    private bool _busy;
+    private bool _snapshotBusy;
     private bool _closing;
-
-    private bool _captureDisposed;
+    private bool _shutdownComplete;
 
     /// <summary>
-    ///  Initializes a new instance of the <see cref="MainForm"/> class.
+    ///  Initializes the camera demo shell.
     /// </summary>
     public MainForm()
     {
         InitializeComponent();
-
         _capture = new CameraCapture(_cameraView);
         _capture.Error += Capture_Error;
-
-        _cameraView.KeepAspectRatio = _keepAspectRatioButton.Checked;
         _cameraView.StatusText = "Looking for cameras\u2026";
     }
 
-    /// <summary>
-    ///  Enumerates the available cameras and starts the first one.
-    /// </summary>
-    /// <param name="e">Unused event data.</param>
-    protected override async void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        await ReloadDevicesAsync();
-    }
-
-    /// <summary>
-    ///  Renders toolbar symbols once the form has its monitor DPI.
-    /// </summary>
-    /// <param name="e">Unused event data.</param>
+    /// <inheritdoc/>
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        UpdateToolbarImages();
+        ApplyToolStripImages();
+        ApplySystemTextSize();
+        RestoreSettings();
+        _previewTimer.Start();
+    }
+
+    /// <inheritdoc/>
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        await RunCameraOperationAsync(reloadDevices: true, reloadFormats: true);
     }
 
     /// <inheritdoc/>
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
-        UpdateToolbarImages();
+        ApplyToolStripImages();
+        FitWindowToFrame();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnSystemVisualSettingsChanged(SystemVisualSettingsChangedEventArgs e)
+    {
+        base.OnSystemVisualSettingsChanged(e);
+        if (e.Changed == SystemVisualSettingsCategories.TextScale)
+        {
+            ApplySystemTextSize();
+        }
     }
 
     /// <inheritdoc/>
     protected override void OnSystemColorsChanged(EventArgs e)
     {
         base.OnSystemColorsChanged(e);
-        if (IsHandleCreated && _imageFactory is not null)
+        if (IsHandleCreated)
         {
-            UpdateToolbarImages();
+            ApplyToolStripImages();
         }
     }
 
-    /// <summary>
-    ///  Tears the capture session down before the window goes away.
-    /// </summary>
-    /// <param name="e">The closing event data.</param>
-    protected override async void OnFormClosing(FormClosingEventArgs e)
+    private void ApplySystemTextSize()
     {
-        base.OnFormClosing(e);
+        float size = BaseFontSize * (float)Application.SystemVisualSettings.TextScaleFactor;
 
-        if (e.Cancel || _captureDisposed)
+        // WinForms retains an equal Font, so it must not be replaced and disposed.
+        if (_scaledFont?.SizeInPoints == size)
         {
             return;
         }
 
-        e.Cancel = true;
+        Font newFont = new("Segoe UI", size, FontStyle.Regular, GraphicsUnit.Point);
+        Font? previous = _scaledFont;
+        _scaledFont = newFont;
+        Font = newFont;
+        _controlBar.Font = newFont;
+        _cameraComboBox.Font = newFont;
+        _formatComboBox.Font = newFont;
+        previous?.Dispose();
+        FitWindowToFrame();
+    }
 
-        if (_closing)
+    private void ApplyToolStripImages()
+    {
+        _iconFactory.SetImage(_keepAspectRatioButton, SymbolGlyph.AspectRatio, 24, DeviceDpi, _controlBar.ForeColor);
+        _iconFactory.SetImage(_originalSizeButton, SymbolGlyph.OriginalSize, 24, DeviceDpi, _controlBar.ForeColor);
+        _iconFactory.SetImage(_snapshotButton, SymbolGlyph.Snapshot, 24, DeviceDpi, _controlBar.ForeColor);
+        _iconFactory.SetImage(_refreshButton, SymbolGlyph.Refresh, 24, DeviceDpi, _controlBar.ForeColor);
+        ApplyFullScreenImage();
+    }
+
+    private void ApplyFullScreenImage()
+        => _iconFactory.SetImage(_fullScreenButton,
+            _kioskModeComponent.FullScreen ? SymbolGlyph.BackToWindow : SymbolGlyph.FullScreen,
+            24, DeviceDpi, _controlBar.ForeColor);
+
+    /// <inheritdoc/>
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.F11 || (keyData == Keys.Escape && _kioskModeComponent.FullScreen))
+        {
+            ToggleFullScreen();
+            return true;
+        }
+
+        if (keyData == Keys.F12)
+        {
+            if (_toolbarVisible && _controlBar.ContainsFocus)
+            {
+                Select();
+            }
+
+            _toolbarVisible = !_toolbarVisible;
+            _controlBar.Visible = _toolbarVisible;
+            FitWindowToFrame();
+            QueueSettingsSave();
+            return true;
+        }
+
+        if (keyData == Keys.Escape)
+        {
+            Close();
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <inheritdoc/>
+    protected override void WndProc(ref Message m)
+    {
+        const int WmSizing = 0x0214;
+
+        if (m.Msg == WmSizing && CanConstrainWindow)
+        {
+            SizingRectangle proposed = Marshal.PtrToStructure<SizingRectangle>(m.LParam);
+
+            Rectangle bounds = WindowGeometry.Constrain(
+                Rectangle.FromLTRB(proposed.Left, proposed.Top, proposed.Right, proposed.Bottom),
+                WindowChrome, _frameSize, MinimumSize, (int)m.WParam);
+
+            proposed.Left = bounds.Left;
+            proposed.Top = bounds.Top;
+            proposed.Right = bounds.Right;
+            proposed.Bottom = bounds.Bottom;
+            Marshal.StructureToPtr(proposed, m.LParam, false);
+            m.Result = 1;
+            return;
+        }
+
+        base.WndProc(ref m);
+    }
+
+    /// <inheritdoc/>
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+
+        if (_settingsLoaded)
+        {
+            FitWindowToFrame();
+            RememberWindowPlacement();
+            QueueSettingsSave();
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        if (_settingsLoaded)
+        {
+            RememberWindowPlacement();
+            QueueSettingsSave();
+        }
+    }
+
+    private bool CanConstrainWindow 
+        => _settingsLoaded && !_adjustingBounds
+            && !_changingFullScreen && !_kioskModeComponent.FullScreen
+            && FormBorderStyle != FormBorderStyle.None && WindowState == FormWindowState.Normal
+            && _keepAspectRatioButton.Checked && _frameSize.Width > 0 && _frameSize.Height > 0;
+
+    private Size WindowChrome 
+        => new(Width - _cameraView.Width, Height - _cameraView.Height);
+
+    private void FitWindowToFrame()
+    {
+        if (!CanConstrainWindow)
         {
             return;
         }
 
-        _closing = true;
-        SetBusy(true);
+        Rectangle bounds = WindowGeometry.Constrain(Bounds, WindowChrome, _frameSize, MinimumSize, 2);
+        SetVideoWindowBounds(bounds);
+    }
+
+    private void SetVideoWindowBounds(Rectangle bounds)
+    {
+        _adjustingBounds = true;
 
         try
         {
-            await _capture.DisposeAsync();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, $"The camera could not be released: {ex.Message}",
-                Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            SetBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
         }
         finally
         {
-            _capture.Error -= Capture_Error;
-            _captureDisposed = true;
-            Close();
+            _adjustingBounds = false;
         }
+
+        RememberWindowPlacement();
     }
 
-    /// <summary>
-    ///  Re-enumerates the cameras and restarts the preview.
-    /// </summary>
-    /// <returns>A task that completes once the preview is running.</returns>
-    private async Task ReloadDevicesAsync()
+    private void OriginalSizeButton_Click(object? sender, EventArgs e)
     {
-        if (_closing)
+        if (_kioskModeComponent.FullScreen || _frameSize.IsEmpty)
         {
             return;
         }
 
-        SetBusy(true);
+        _adjustingBounds = true;
 
         try
         {
-            IReadOnlyList<CameraDevice> devices = await CameraCapture.GetDevicesAsync();
+            WindowState = FormWindowState.Normal;
+            Size chrome = WindowChrome;
+            SetBounds(Left, Top, _frameSize.Width + chrome.Width, _frameSize.Height + chrome.Height);
+        }
+        finally
+        {
+            _adjustingBounds = false;
+        }
 
+        RememberWindowPlacement();
+        QueueSettingsSave();
+    }
+
+    private void KeepAspectRatioButton_CheckedChanged(object? sender, EventArgs e)
+    {
+        _cameraView.KeepAspectRatio = _keepAspectRatioButton.Checked || _kioskModeComponent.FullScreen;
+        FitWindowToFrame();
+        QueueSettingsSave();
+    }
+
+    private void FullScreenButton_Click(object? sender, EventArgs e)
+        => ToggleFullScreen();
+
+    private void ToggleFullScreen()
+    {
+        RememberWindowPlacement();
+        _changingFullScreen = true;
+
+        try
+        {
+            _kioskModeComponent.ToggleFullScreen();
+        }
+        finally
+        {
+            _changingFullScreen = false;
+        }
+
+        FitWindowToFrame();
+    }
+
+    private void KioskMode_FullScreenChanged(object? sender, EventArgs e)
+    {
+        _cameraView.KeepAspectRatio =
+            _kioskModeComponent.FullScreen || _keepAspectRatioButton.Checked;
+
+        ApplyFullScreenImage();
+        UpdateCommands();
+        FitWindowToFrame();
+    }
+
+    private void PreviewTimer_Tick(object? sender, EventArgs e)
+    {
+        Size size = _cameraView.FrameSize;
+
+        if (!size.IsEmpty && size != _frameSize)
+        {
+            _frameSize = size;
+            FitWindowToFrame();
+        }
+
+        UpdateCommands();
+    }
+
+    private async void CameraComboBox_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (!_suppressSelectionChanged)
+        {
+            await RunCameraOperationAsync(reloadDevices: false, reloadFormats: true);
+        }
+    }
+
+    private async void FormatComboBox_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (!_suppressSelectionChanged)
+        {
+            await RunCameraOperationAsync(reloadDevices: false, reloadFormats: false);
+        }
+    }
+
+    private async void RefreshButton_Click(object? sender, EventArgs e)
+        => await RunCameraOperationAsync(reloadDevices: true, reloadFormats: true);
+
+    private async Task RunCameraOperationAsync(bool reloadDevices, bool reloadFormats)
+    {
+        await _operationGate.WaitAsync();
+
+        try
+        {
             if (_closing)
+            {
+                return;
+            }
+
+            SetBusy(true);
+
+            if (reloadDevices)
+            {
+                string? selectedId = (_cameraComboBox.SelectedItem as CameraDevice)?.Group.Id
+                    ?? _settings.SelectedCameraId;
+                IReadOnlyList<CameraDevice> devices = await CameraCapture.GetDevicesAsync();
+
+                if (_closing)
+                {
+                    return;
+                }
+
+                _suppressSelectionChanged = true;
+
+                try
+                {
+                    _cameraComboBox.ComboBox.DataSource = devices.ToList();
+                    _cameraComboBox.SelectedItem = devices
+                        .FirstOrDefault(device => device.Group.Id == selectedId)
+                            ?? devices.FirstOrDefault();
+                    _formatComboBox.ComboBox.DataSource = null;
+                }
+                finally
+                {
+                    _suppressSelectionChanged = false;
+                }
+            }
+
+            if (_cameraComboBox.SelectedItem is not CameraDevice device)
+            {
+                await _capture.StopAsync();
+                _cameraView.ClearFrame();
+                _frameSize = Size.Empty;
+                _cameraView.StatusText = "No camera found.";
+
+                return;
+            }
+
+            CameraFormat? format = reloadFormats 
+                ? null 
+                : _formatComboBox.SelectedItem as CameraFormat;
+
+            if (reloadFormats)
+            {
+                _suppressSelectionChanged = true;
+                try
+                {
+                    _formatComboBox.ComboBox.DataSource = null;
+                }
+                finally
+                {
+                    _suppressSelectionChanged = false;
+                }
+            }
+
+            _settings.CameraFormats.TryGetValue(device.Group.Id, out string? preferredFormatId);
+            _cameraView.StatusText = $"Starting {device.DisplayName}\u2026";
+            _frameSize = Size.Empty;
+
+            bool started = await _capture.StartAsync(device, format, preferredFormatId);
+
+            if (!started || _closing)
             {
                 return;
             }
@@ -141,177 +412,116 @@ public partial class MainForm : Form
 
             try
             {
-                _cameraComboBox.ComboBox.DataSource = null;
-                _cameraComboBox.ComboBox.DataSource = devices.ToList();
-                _cameraComboBox.SelectedIndex = devices.Count > 0 ? 0 : -1;
-
-                _formatComboBox.ComboBox.DataSource = null;
+                // Bind formats from this session, and select the format actually running.
+                _formatComboBox.ComboBox.DataSource = _capture.SupportedFormats.ToList();
+                _formatComboBox.SelectedItem = _capture.SupportedFormats
+                    .FirstOrDefault(candidate => candidate.Id == _capture.CurrentFormat?.Id);
             }
             finally
             {
                 _suppressSelectionChanged = false;
             }
 
-            if (devices.Count == 0)
+            if (_capture.CurrentFormat is CameraFormat activeFormat)
             {
-                await _capture.StopAsync();
-                if (_closing)
-                {
-                    return;
-                }
-
-                _cameraView.ClearFrame();
-                _cameraView.StatusText = "No camera found.";
-
-                return;
+                _frameSize = new Size(activeFormat.Width, activeFormat.Height);
+                _settings.CameraFormats[device.Group.Id] = activeFormat.Id;
             }
 
-            await RestartAsync(reloadFormats: true);
-        }
-        catch (Exception ex)
-        {
-            ShowError($"The camera list could not be read: {ex.Message}");
-        }
-        finally
-        {
-            SetBusy(false);
-        }
-    }
-
-    /// <summary>
-    ///  Restarts the preview with the currently selected device and format.
-    /// </summary>
-    /// <param name="reloadFormats">
-    ///  <see langword="true"/> to refill the resolution list from the freshly opened
-    ///  device (used when the device changed).
-    /// </param>
-    /// <returns>A task that completes once the preview is running.</returns>
-    private async Task RestartAsync(bool reloadFormats)
-    {
-        if (_closing || _cameraComboBox.SelectedItem is not CameraDevice device)
-        {
-            return;
-        }
-
-        CameraFormat? format = reloadFormats
-            ? null
-            : _formatComboBox.SelectedItem as CameraFormat;
-
-        SetBusy(true);
-
-        try
-        {
-            _cameraView.ClearFrame();
-            _cameraView.StatusText = $"Starting {device.DisplayName}\u2026";
-
-            bool started = await _capture.StartAsync(device, format);
-
-            if (!started || _closing)
-            {
-                return;
-            }
-
-            if (reloadFormats)
-            {
-                _suppressSelectionChanged = true;
-
-                try
-                {
-                    _formatComboBox.ComboBox.DataSource = null;
-                    _formatComboBox.ComboBox.DataSource = _capture.SupportedFormats.ToList();
-                    _formatComboBox.SelectedIndex =
-                        _capture.SupportedFormats.Count > 0 ? 0 : -1;
-                }
-                finally
-                {
-                    _suppressSelectionChanged = false;
-                }
-            }
-
+            _settings.SelectedCameraId = device.Group.Id;
+            FitWindowToFrame();
+            SaveSettings();
             _cameraView.StatusText = "Waiting for the first frame\u2026";
         }
         catch (Exception ex)
         {
-            ShowError($"The camera preview could not be restarted: {ex.Message}");
+            ShowCaptureError($"The camera settings could not be applied: {ex.Message}", ex);
         }
         finally
         {
-            SetBusy(false);
+            if (!_closing)
+            {
+                SetBusy(false);
+            }
+
+            _operationGate.Release();
         }
     }
 
-    /// <summary>
-    ///  Restarts the preview on the newly selected camera.
-    /// </summary>
-    /// <param name="sender">The camera ComboBox.</param>
-    /// <param name="e">Unused event data.</param>
-    private async void CameraComboBox_SelectedIndexChanged(object? sender, EventArgs e)
+    private async void SnapshotButton_Click(object? sender, EventArgs e)
     {
-        if (_suppressSelectionChanged)
-        {
-            return;
-        }
+        _snapshotBusy = true;
+        UpdateCommands();
 
-        await RestartAsync(reloadFormats: true);
+        try
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+            using SoftwareBitmap bitmap = await _capture.CaptureSnapshotAsync(timeout.Token);
+
+            if (_closing)
+            {
+                return;
+            }
+
+            using SaveFileDialog dialog = new()
+            {
+                Title = "Save camera snapshot",
+                Filter = "PNG image (*.png)|*.png",
+                DefaultExt = "png",
+                AddExtension = true,
+                FileName = $"Camera-{DateTime.Now:yyyyMMdd-HHmmssfff}.png",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+                OverwritePrompt = true,
+                RestoreDirectory = true,
+            };
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                await CameraCapture.SaveSnapshotAsync(bitmap, dialog.FileName);
+            }
+        }
+        catch (Exception ex)
+        {
+            ReportError($"The snapshot could not be saved: {ex.Message}", ex);
+        }
+        finally
+        {
+            _snapshotBusy = false;
+
+            if (!IsDisposed)
+            {
+                UpdateCommands();
+            }
+        }
     }
 
-    /// <summary>
-    ///  Restarts the preview with the newly selected capture format.
-    /// </summary>
-    /// <param name="sender">The resolution ComboBox.</param>
-    /// <param name="e">Unused event data.</param>
-    private async void FormatComboBox_SelectedIndexChanged(object? sender, EventArgs e)
-    {
-        if (_suppressSelectionChanged)
-        {
-            return;
-        }
-
-        await RestartAsync(reloadFormats: false);
-    }
-
-    /// <summary>
-    ///  Switches the view between letterboxed and unscaled 1:1 rendering.
-    /// </summary>
-    /// <param name="sender">The fit-frame toolbar button.</param>
-    /// <param name="e">Unused event data.</param>
-    private void KeepAspectRatioButton_CheckedChanged(object? sender, EventArgs e)
-        => _cameraView.KeepAspectRatio = _keepAspectRatioButton.Checked;
-
-    /// <summary>
-    ///  Re-enumerates the cameras.
-    /// </summary>
-    /// <param name="sender">The refresh button.</param>
-    /// <param name="e">Unused event data.</param>
-    private async void RefreshButton_Click(object? sender, EventArgs e)
-        => await ReloadDevicesAsync();
-
-    /// <summary>
-    ///  Surfaces a capture failure, marshalling to the UI thread when necessary.
-    /// </summary>
-    /// <param name="sender">The capture engine.</param>
-    /// <param name="e">The error data.</param>
     private void Capture_Error(object? sender, CameraErrorEventArgs e)
     {
-        if (_closing || IsDisposed || !IsHandleCreated)
+        if (_closing || !IsHandleCreated)
         {
             return;
+        }
+
+        // An old reader may have queued its error before a replacement session started.
+        void ReportCurrentError()
+        {
+            if (!_closing && e.SessionId == _capture.SessionId)
+            {
+                ShowCaptureError(e.Message, e.Exception);
+            }
         }
 
         if (InvokeRequired)
         {
-            _ = InvokeAsync(() => ShowError(e.Message));
-            return;
+            _ = InvokeAsync(ReportCurrentError);
         }
-
-        ShowError(e.Message);
+        else
+        {
+            ReportCurrentError();
+        }
     }
 
-    /// <summary>
-    ///  Shows an error both inside the view and as a message box.
-    /// </summary>
-    /// <param name="message">The message to show.</param>
-    private void ShowError(string message)
+    private void ShowCaptureError(string message, Exception? exception = null)
     {
         if (_closing || IsDisposed)
         {
@@ -319,60 +529,199 @@ public partial class MainForm : Form
         }
 
         _cameraView.ClearFrame();
+        _frameSize = Size.Empty;
         _cameraView.StatusText = message;
-
-        MessageBox.Show(
-            this,
-            message,
-            Text,
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning);
+        ReportError(message, exception);
     }
 
-    /// <summary>
-    ///  Disables capture settings without blocking the presentation controls.
-    /// </summary>
-    /// <param name="busy"><see langword="true"/> while an operation is running.</param>
+    private void ReportError(string message, Exception? exception = null)
+    {
+        Trace.TraceError("{0:O} {1}\n{2}", DateTimeOffset.Now, message, exception);
+        if (!IsDisposed)
+        {
+            MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
     private void SetBusy(bool busy)
     {
-        if (_closing && !busy)
+        _busy = busy;
+        _controlBar.Enabled = !busy;
+        UseWaitCursor = busy;
+        UpdateCommands();
+    }
+
+    private void UpdateCommands()
+    {
+        _originalSizeButton.Enabled = !_busy && !_kioskModeComponent.FullScreen && !_frameSize.IsEmpty;
+        _snapshotButton.Enabled = !_busy && !_snapshotBusy && !_cameraView.FrameSize.IsEmpty;
+    }
+
+    private void RestoreSettings()
+    {
+        try
+        {
+            _settings = CameraSettings.Load(_settingsPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ReportError($"The saved camera settings could not be loaded: {ex.Message}", ex);
+        }
+
+        _suppressSelectionChanged = true;
+
+        try
+        {
+            _keepAspectRatioButton.Checked = _settings.KeepAspectRatio;
+            _cameraView.KeepAspectRatio = _settings.KeepAspectRatio;
+            _toolbarVisible = _settings.ToolbarVisible;
+            _controlBar.Visible = _toolbarVisible;
+
+            if (_settings.WindowWidth > 0 && _settings.WindowHeight > 0)
+            {
+                Rectangle saved = new(_settings.WindowX, _settings.WindowY,
+                    _settings.WindowWidth, _settings.WindowHeight);
+
+                Rectangle workArea = Screen.FromRectangle(saved).WorkingArea;
+
+                Size size = new(
+                    Math.Clamp(saved.Width, Math.Clamp(MinimumSize.Width, 1, workArea.Width), workArea.Width),
+                    Math.Clamp(saved.Height, Math.Clamp(MinimumSize.Height, 1, workArea.Height), workArea.Height));
+
+                Bounds = new Rectangle(
+                    Math.Clamp(saved.X, workArea.Left, workArea.Right - size.Width),
+                    Math.Clamp(saved.Y, workArea.Top, workArea.Bottom - size.Height), size.Width, size.Height);
+            }
+
+            _windowedBounds = Bounds;
+            _windowedMaximized = _settings.Maximized;
+            if (_windowedMaximized)
+            {
+                WindowState = FormWindowState.Maximized;
+            }
+        }
+        finally
+        {
+            _suppressSelectionChanged = false;
+        }
+
+        _settingsLoaded = true;
+    }
+
+    private void RememberWindowPlacement()
+    {
+        if (!_settingsLoaded || _changingFullScreen || _kioskModeComponent.FullScreen
+            || FormBorderStyle == FormBorderStyle.None || _adjustingBounds)
         {
             return;
         }
 
-        _cameraComboBox.Enabled = !busy;
-        _formatComboBox.Enabled = !busy;
-        _refreshButton.Enabled = !busy;
-        UseWaitCursor = busy;
+        if (WindowState == FormWindowState.Normal)
+        {
+            _windowedBounds = Bounds;
+        }
+
+        if (WindowState != FormWindowState.Minimized)
+        {
+            _windowedMaximized = WindowState == FormWindowState.Maximized;
+        }
     }
 
-    private void FullScreenButton_Click(object? sender, EventArgs e)
-        => _kioskModeManager.ToggleFullScreen();
-
-    private void KioskModeManager_FullScreenChanged(object? sender, EventArgs e)
+    private void QueueSettingsSave()
     {
+        if (_settingsLoaded && !_closing)
+        {
+            _settingsTimer.Stop();
+            _settingsTimer.Start();
+        }
+    }
+
+    private void SettingsTimer_Tick(object? sender, EventArgs e)
+    {
+        _settingsTimer.Stop();
+        SaveSettings();
+    }
+
+    private void SaveSettings()
+    {
+        if (!_settingsLoaded)
+        {
+            return;
+        }
+
+        _settings.WindowX = _windowedBounds.X;
+        _settings.WindowY = _windowedBounds.Y;
+        _settings.WindowWidth = _windowedBounds.Width;
+        _settings.WindowHeight = _windowedBounds.Height;
+        _settings.Maximized = _windowedMaximized;
+        _settings.ToolbarVisible = _toolbarVisible;
+        _settings.KeepAspectRatio = _keepAspectRatioButton.Checked;
+        try
+        {
+            _settings.Save(_settingsPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ReportError($"The camera settings could not be saved: {ex.Message}", ex);
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override async void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (e.Cancel || _shutdownComplete)
+        {
+            return;
+        }
+
+        e.Cancel = true;
         if (_closing)
         {
             return;
         }
 
-        bool fullScreen = _kioskModeManager.FullScreen;
-        _fullScreenButton.Checked = fullScreen;
-        _fullScreenButton.Text = fullScreen ? "Exit f&ullscreen" : "F&ullscreen";
-        _fullScreenButton.ToolTipText = fullScreen
-            ? "Return to the window (F11 or Esc)"
-            : "Enter fullscreen (F11); press Esc to return to the window";
-        UpdateToolbarImages();
+        _closing = true;
+        _settingsTimer.Stop();
+        _previewTimer.Stop();
+        RememberWindowPlacement();
+
+        if (!_kioskModeComponent.FullScreen && WindowState != FormWindowState.Normal)
+        {
+            _windowedBounds = RestoreBounds;
+        }
+
+        SaveSettings();
+        await _operationGate.WaitAsync();
+
+        try
+        {
+            await _capture.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            ReportError($"The camera could not be shut down cleanly: {ex.Message}", ex);
+        }
+        finally
+        {
+            _operationGate.Release();
+            _shutdownComplete = true;
+            Close();
+        }
     }
 
-    private void UpdateToolbarImages()
+    private void MainForm_Disposed(object? sender, EventArgs e)
     {
-        _imageFactory.SetImage(_cameraLabel, CameraSymbol.Camera, DeviceDpi);
-        _imageFactory.SetImage(_formatLabel, CameraSymbol.Resolution, DeviceDpi);
-        _imageFactory.SetImage(_keepAspectRatioButton, CameraSymbol.FitFrame, DeviceDpi);
-        _imageFactory.SetImage(_refreshButton, CameraSymbol.Refresh, DeviceDpi);
-        _imageFactory.SetImage(_fullScreenButton,
-            _kioskModeManager.FullScreen ? CameraSymbol.BackToWindow : CameraSymbol.FullScreen,
-            DeviceDpi);
+        _scaledFont?.Dispose();
+        _scaledFont = null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SizingRectangle
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 }
